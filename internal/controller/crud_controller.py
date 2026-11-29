@@ -2,8 +2,9 @@ import hashlib
 import os
 from datetime import datetime
 
-from fastapi import APIRouter, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Path, Query, Request, Response, status
+from pydantic import Field
+from internal.controller.dto import StrictRequest
 
 from internal.controller.errors import ALREADY_EXISTS, CONFLICT, INVALID_INPUT, NOT_FOUND
 from internal.domain import StudySession, Subject, Task, User
@@ -12,20 +13,21 @@ from internal.controller.dto import (
     TaskCreateRequest, TaskPatchRequest, TaskResponse,
 )
 
-class UserCreate(BaseModel):
-    email: str = Field(examples=["katya@example.com"])
-    password: str = Field(examples=["secret123"])
-    name: str = Field(examples=["Катя"])
-    role: str = Field("student", description="student, parent, teacher или admin")
-    theme: str = Field("light", description="light, dark или system")
+class UserCreate(StrictRequest):
+    email: str = Field(min_length=3, max_length=255, pattern=r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    password: str = Field(min_length=8, max_length=255)
+    name: str = Field(min_length=1, max_length=255)
+    avatar_url: str | None = Field(default=None, max_length=500)
+    role: str = Field("student", pattern=r"^(student|parent|teacher|admin)$")
+    theme: str = Field("light", pattern=r"^(light|dark|system)$")
 
 
-class StudySessionCreate(BaseModel):
-    user_id: int = Field(examples=[1])
-    subject_id: int | None = None
-    goal: str = Field(examples=["Подготовка к контрольной"])
-    duration_minutes: int = Field(examples=[60])
-    scheduled_at: datetime = Field(examples=["2030-01-15T10:00:00+03:00"])
+class StudySessionCreate(StrictRequest):
+    user_id: int = Field(gt=0)
+    subject_id: int | None = Field(default=None, gt=0)
+    goal: str = Field(min_length=1, max_length=500)
+    duration_minutes: int = Field(gt=0)
+    scheduled_at: datetime
 
 
 def hash_password(password: str) -> str:
@@ -51,8 +53,8 @@ def create_crud_router() -> APIRouter:
         return await request.app.state.user_repo.create(user)
 
     @router.get("/users", tags=["users"], summary="Список пользователей")
-    async def list_users(request: Request, limit: int = Query(20, description="не больше 100"),
-                         offset: int = 0) -> list[User]:
+    async def list_users(request: Request, limit: int = Query(20, ge=1, le=100),
+                         offset: int = Query(0, ge=0)) -> list[User]:
         return await request.app.state.user_repo.list(limit, offset)
 
     @router.get("/users/by-email", tags=["users"], summary="Найти пользователя по email",
@@ -62,12 +64,12 @@ def create_crud_router() -> APIRouter:
 
     @router.get("/users/{user_id}", tags=["users"], summary="Получить пользователя",
                 responses=NOT_FOUND)
-    async def get_user(user_id: int, request: Request) -> User:
+    async def get_user(request: Request, user_id: int = Path(gt=0)) -> User:
         return await request.app.state.user_repo.get_by_id(user_id)
 
     @router.delete("/users/{user_id}", status_code=204, tags=["users"],
                    summary="Удалить пользователя", responses=NOT_FOUND)
-    async def delete_user(user_id: int, request: Request) -> Response:
+    async def delete_user(request: Request, user_id: int = Path(gt=0)) -> Response:
         await request.app.state.user_repo.delete(user_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -94,7 +96,7 @@ def create_crud_router() -> APIRouter:
     @router.get("/subjects/{subject_id}", tags=["subjects"],
                 summary="Получить предмет", response_model=SubjectResponse,
                 responses=NOT_FOUND)
-    async def get_subject(subject_id: int, request: Request) -> SubjectResponse:
+    async def get_subject(request: Request, subject_id: int = Path(gt=0)) -> SubjectResponse:
         item = await request.app.state.subject_service.get(subject_id)
         return SubjectResponse.from_domain(item)
 
@@ -102,8 +104,8 @@ def create_crud_router() -> APIRouter:
                 summary="Полностью обновить предмет",
                 response_model=SubjectResponse,
                 responses={**NOT_FOUND, **INVALID_INPUT})
-    async def update_subject(subject_id: int, body: SubjectUpdateRequest,
-                             request: Request) -> SubjectResponse:
+    async def update_subject(body: SubjectUpdateRequest, request: Request,
+                             subject_id: int = Path(gt=0)) -> SubjectResponse:
         item = await request.app.state.subject_service.update(
             subject_id, Subject(**body.model_dump())
         )
@@ -111,7 +113,7 @@ def create_crud_router() -> APIRouter:
 
     @router.delete("/subjects/{subject_id}", status_code=204, tags=["subjects"],
                    summary="Удалить предмет", responses=NOT_FOUND)
-    async def delete_subject(subject_id: int, request: Request) -> Response:
+    async def delete_subject(request: Request, subject_id: int = Path(gt=0)) -> Response:
         await request.app.state.subject_service.delete(subject_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -135,7 +137,7 @@ def create_crud_router() -> APIRouter:
 
     @router.get("/tasks/{task_id}", tags=["tasks"], summary="Получить задачу",
                 response_model=TaskResponse, responses=NOT_FOUND)
-    async def get_task(task_id: int, request: Request) -> TaskResponse:
+    async def get_task(request: Request, task_id: int = Path(gt=0)) -> TaskResponse:
         item = await request.app.state.task_service.get(task_id)
         return TaskResponse.from_domain(item)
 
@@ -143,15 +145,15 @@ def create_crud_router() -> APIRouter:
                   summary="Изменить задачу или отметить выполненной",
                   response_model=TaskResponse,
                   responses={**NOT_FOUND, **CONFLICT, **INVALID_INPUT})
-    async def patch_task(task_id: int, body: TaskPatchRequest,
-                         request: Request) -> TaskResponse:
+    async def patch_task(body: TaskPatchRequest, request: Request,
+                         task_id: int = Path(gt=0)) -> TaskResponse:
         changes = body.model_dump(exclude_unset=True)
         item = await request.app.state.task_service.patch(task_id, changes)
         return TaskResponse.from_domain(item)
 
     @router.delete("/tasks/{task_id}", status_code=204, tags=["tasks"],
                    summary="Удалить задачу", responses=NOT_FOUND)
-    async def delete_task(task_id: int, request: Request) -> Response:
+    async def delete_task(request: Request, task_id: int = Path(gt=0)) -> Response:
         await request.app.state.task_service.delete(task_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -166,18 +168,18 @@ def create_crud_router() -> APIRouter:
         return await request.app.state.study_session_service.schedule(session)
 
     @router.get("/study-sessions", tags=["study-sessions"], summary="Список учебных сессий")
-    async def list_sessions(request: Request, limit: int = Query(20, description="не больше 100"),
-                            offset: int = 0) -> list[StudySession]:
+    async def list_sessions(request: Request, limit: int = Query(20, ge=1, le=100),
+                            offset: int = Query(0, ge=0)) -> list[StudySession]:
         return await request.app.state.study_session_repo.list(limit, offset)
 
     @router.get("/study-sessions/{session_id}", tags=["study-sessions"],
                 summary="Получить учебную сессию", responses=NOT_FOUND)
-    async def get_session(session_id: int, request: Request) -> StudySession:
+    async def get_session(request: Request, session_id: int = Path(gt=0)) -> StudySession:
         return await request.app.state.study_session_repo.get_by_id(session_id)
 
     @router.delete("/study-sessions/{session_id}", status_code=204, tags=["study-sessions"],
                    summary="Удалить учебную сессию", responses=NOT_FOUND)
-    async def delete_session(session_id: int, request: Request) -> Response:
+    async def delete_session(request: Request, session_id: int = Path(gt=0)) -> Response:
         await request.app.state.study_session_repo.delete(session_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 

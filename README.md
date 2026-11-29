@@ -51,6 +51,11 @@
   <a href="docs/Service_Layer.md">Лабораторная работа №7 — Service Layer / CRUD REST API</a>
 </p>
 
+<p>
+  <img src="https://i.giphy.com/media/v1.Y2lkPTc5MGI3NjExdzJiNGprcGNycDBrd2Z4dnF1aGRscnNmZnlodnY5ODliNTd5dXRhbyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9cw/iEbPnIPyh9Exq/giphy.gif" width="47px"/>
+  <a href="docs/LAB8_VALIDATION.md">Лабораторная работа №8 — Валидация и обработка ошибок</a>
+</p>
+
 ## 💻 О проекте
 
 **Studly** — веб-приложение для организации учебного процесса.
@@ -70,4 +75,3 @@ docker run --name studly-container -d -p 8080:8080 -e HTTP_PORT=8080 -e APP_ENV=
 
 # проверка
 curl http://localhost:8080/api/v1/health
-```

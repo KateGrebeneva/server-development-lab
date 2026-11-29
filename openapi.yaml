@@ -1809,13 +1809,34 @@ components:
           example: "Помощь при изучении учебного материала"
     ErrorResponse:
       type: object
+      required: [error]
       properties:
-        code:
-          type: string
-          example: "INVALID_INPUT"
-        message:
-          type: string
-          example: "Поле name не может быть пустым"
-        timestamp:
-          type: string
-          format: date-time
+        error:
+          type: object
+          required: [code, message, requestId, timestamp]
+          properties:
+            code:
+              type: string
+              enum: [VALIDATION_ERROR, MALFORMED_JSON, INVALID_INPUT, NOT_FOUND, CONFLICT, INTERNAL_ERROR]
+              example: "VALIDATION_ERROR"
+            message:
+              type: string
+              example: "request validation failed"
+            details:
+              type: array
+              items:
+                type: object
+                required: [field, issue]
+                properties:
+                  field:
+                    type: string
+                    example: "name"
+                  issue:
+                    type: string
+                    example: "String should have at least 1 character"
+            requestId:
+              type: string
+              format: uuid
+            timestamp:
+              type: string
+              format: date-time

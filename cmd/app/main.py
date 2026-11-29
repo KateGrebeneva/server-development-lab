@@ -19,7 +19,10 @@ from internal.service.study_session_service import StudySessionService
 from internal.service.subject_service import SubjectService
 from internal.service.task_service import TaskService
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(requestId)s] %(name)s: %(message)s",
+)
 config = load_config()
 health_service = HealthService(config)
 
