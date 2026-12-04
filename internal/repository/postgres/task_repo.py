@@ -45,17 +45,21 @@ class PostgresTaskRepository:
             raise ErrNotFound(f"task {task_id}")
         return Task(**dict(row))
 
-    async def list(self, limit: int = 20, offset: int = 0) -> list[Task]:
+    async def list(
+        self, limit: int = 20, offset: int = 0, owner_id: int | None = None
+    ) -> list[Task]:
         limit, offset = normalize_page(limit, offset)
         query = """
             SELECT id, subject_id, title, description, priority, is_completed,
                    due_date, created_at, updated_at
             FROM tasks
+            WHERE ($3::bigint IS NULL
+                   OR subject_id IN (SELECT id FROM subjects WHERE user_id = $3))
             ORDER BY created_at DESC, id DESC
             LIMIT $1 OFFSET $2
         """
         with translate_errors():
-            rows = await self._db.fetch(query, limit, offset)
+            rows = await self._db.fetch(query, limit, offset, owner_id)
         return [Task(**dict(row)) for row in rows]
 
     async def update(self, task: Task) -> Task:

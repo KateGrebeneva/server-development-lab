@@ -48,6 +48,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: ${DB_NAME}
       DB_MAX_CONNS: ${DB_MAX_CONNS:-10}
+      # Секрет подписи JWT берётся из .env; без него контейнер не запустится.
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      JWT_TTL: ${JWT_TTL:-3600}
     depends_on:
       db:
         condition: service_healthy

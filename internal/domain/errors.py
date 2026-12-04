@@ -16,3 +16,11 @@ class ErrConflict(DomainError):
 
 class ErrInvalidInput(DomainError):
     """Нарушение CHECK, неверный формат значения (HTTP 400)."""
+
+
+class ErrUnauthorized(DomainError):
+    """Не удалось установить личность: неверные учётные данные или токен (HTTP 401)."""
+
+
+class ErrForbidden(DomainError):
+    """Пользователь аутентифицирован, но прав на операцию или ресурс нет (HTTP 403)."""

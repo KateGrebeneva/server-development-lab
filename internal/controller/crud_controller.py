@@ -1,25 +1,29 @@
-import hashlib
-import os
 from datetime import datetime
 
-from fastapi import APIRouter, Path, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from pydantic import Field
-from internal.controller.dto import StrictRequest
 
-from internal.controller.errors import ALREADY_EXISTS, CONFLICT, INVALID_INPUT, NOT_FOUND
-from internal.domain import StudySession, Subject, Task, User
+from internal.controller.auth_dto import UserResponse
 from internal.controller.dto import (
-    SubjectCreateRequest, SubjectUpdateRequest, SubjectResponse,
-    TaskCreateRequest, TaskPatchRequest, TaskResponse,
+    StrictRequest,
+    SubjectCreateRequest,
+    SubjectResponse,
+    SubjectUpdateRequest,
+    TaskCreateRequest,
+    TaskPatchRequest,
+    TaskResponse,
 )
-
-class UserCreate(StrictRequest):
-    email: str = Field(min_length=3, max_length=255, pattern=r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
-    password: str = Field(min_length=8, max_length=255)
-    name: str = Field(min_length=1, max_length=255)
-    avatar_url: str | None = Field(default=None, max_length=500)
-    role: str = Field("student", pattern=r"^(student|parent|teacher|admin)$")
-    theme: str = Field("light", pattern=r"^(light|dark|system)$")
+from internal.controller.entity_dto import UserCreateRequest, UserUpdateRequest
+from internal.controller.errors import (
+    ALREADY_EXISTS,
+    CONFLICT,
+    FORBIDDEN,
+    INVALID_INPUT,
+    NOT_FOUND,
+    UNAUTHORIZED,
+)
+from internal.controller.security import authenticate, require_admin
+from internal.domain import Actor, StudySession, Subject, Task
 
 
 class StudySessionCreate(StrictRequest):
@@ -30,47 +34,76 @@ class StudySessionCreate(StrictRequest):
     scheduled_at: datetime
 
 
-def hash_password(password: str) -> str:
-    salt = os.urandom(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000)
-    return f"pbkdf2_sha256${salt.hex()}${digest.hex()}"
-
-
 def create_crud_router() -> APIRouter:
-    router = APIRouter()
+    """Защищённые маршруты: без валидного Bearer-токена любой из них вернёт 401.
+
+    Зависимость authenticate навешена на весь роутер, поэтому новый маршрут
+    по умолчанию защищён. Операции только для администратора дополнительно
+    закрыты require_admin (403 для остальных ролей), а доступ к чужим записям
+    проверяют сервисы (403).
+    """
+    router = APIRouter(
+        dependencies=[Depends(authenticate)],
+        responses={**UNAUTHORIZED, **FORBIDDEN},
+    )
 
     # ---------- пользователи ----------
-    @router.post("/users", status_code=201, tags=["users"], summary="Создать пользователя",
+    @router.post("/users", status_code=201, tags=["users"],
+                 summary="Создать пользователя с любой ролью (только admin)",
+                 response_model=UserResponse,
+                 dependencies=[Depends(require_admin)],
                  responses={**ALREADY_EXISTS, **INVALID_INPUT})
-    async def create_user(body: UserCreate, request: Request) -> User:
-        user = User(
-            email=body.email,
-            password_hash=hash_password(body.password),
-            name=body.name,
-            role=body.role,
-            theme=body.theme,
+    async def create_user(body: UserCreateRequest, request: Request,
+                          actor: Actor = Depends(authenticate)) -> UserResponse:
+        user = await request.app.state.user_service.create(
+            **body.model_dump(), actor=actor
         )
-        return await request.app.state.user_repo.create(user)
+        return UserResponse.from_domain(user)
 
-    @router.get("/users", tags=["users"], summary="Список пользователей")
+    @router.get("/users", tags=["users"], summary="Список пользователей (только admin)",
+                response_model=list[UserResponse],
+                dependencies=[Depends(require_admin)])
     async def list_users(request: Request, limit: int = Query(20, ge=1, le=100),
-                         offset: int = Query(0, ge=0)) -> list[User]:
-        return await request.app.state.user_repo.list(limit, offset)
+                         offset: int = Query(0, ge=0),
+                         actor: Actor = Depends(authenticate)) -> list[UserResponse]:
+        users = await request.app.state.user_service.list(limit, offset, actor=actor)
+        return [UserResponse.from_domain(user) for user in users]
 
-    @router.get("/users/by-email", tags=["users"], summary="Найти пользователя по email",
+    @router.get("/users/by-email", tags=["users"],
+                summary="Найти пользователя по email (только admin)",
+                response_model=UserResponse, dependencies=[Depends(require_admin)],
                 responses=NOT_FOUND)
-    async def get_user_by_email(email: str, request: Request) -> User:
-        return await request.app.state.user_repo.get_by_email(email)
+    async def get_user_by_email(email: str, request: Request,
+                                actor: Actor = Depends(authenticate)) -> UserResponse:
+        user = await request.app.state.user_service.get_by_email(email, actor=actor)
+        return UserResponse.from_domain(user)
 
-    @router.get("/users/{user_id}", tags=["users"], summary="Получить пользователя",
-                responses=NOT_FOUND)
-    async def get_user(request: Request, user_id: int = Path(gt=0)) -> User:
-        return await request.app.state.user_repo.get_by_id(user_id)
+    @router.get("/users/{user_id}", tags=["users"],
+                summary="Получить пользователя (себя или любого — admin)",
+                response_model=UserResponse, responses=NOT_FOUND)
+    async def get_user(request: Request, user_id: int = Path(gt=0),
+                       actor: Actor = Depends(authenticate)) -> UserResponse:
+        user = await request.app.state.user_service.get(user_id, actor=actor)
+        return UserResponse.from_domain(user)
+
+    @router.put("/users/{user_id}", tags=["users"],
+                summary="Обновить профиль (роль меняет только admin)",
+                response_model=UserResponse,
+                responses={**NOT_FOUND, **ALREADY_EXISTS, **INVALID_INPUT})
+    async def update_user(body: UserUpdateRequest, request: Request,
+                          user_id: int = Path(gt=0),
+                          actor: Actor = Depends(authenticate)) -> UserResponse:
+        user = await request.app.state.user_service.update(
+            user_id, **body.model_dump(), actor=actor
+        )
+        return UserResponse.from_domain(user)
 
     @router.delete("/users/{user_id}", status_code=204, tags=["users"],
-                   summary="Удалить пользователя", responses=NOT_FOUND)
-    async def delete_user(request: Request, user_id: int = Path(gt=0)) -> Response:
-        await request.app.state.user_repo.delete(user_id)
+                   summary="Удалить пользователя (себя или любого — admin)",
+                   responses=NOT_FOUND)
+    async def delete_user(request: Request, user_id: int = Path(gt=0),
+                          actor: Actor = Depends(authenticate)) -> Response:
+        await request.app.state.user_service.delete(user_id, actor=actor)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     # ---------- предметы: полный CRUD через SubjectService ----------
@@ -78,26 +111,30 @@ def create_crud_router() -> APIRouter:
                  summary="Создать предмет", response_model=SubjectResponse,
                  responses={**CONFLICT, **INVALID_INPUT})
     async def create_subject(body: SubjectCreateRequest, request: Request,
-                             response: Response) -> SubjectResponse:
+                             response: Response,
+                             actor: Actor = Depends(authenticate)) -> SubjectResponse:
         subject = await request.app.state.subject_service.create(
-            Subject(**body.model_dump())
+            Subject(**body.model_dump()), actor=actor
         )
         response.headers["Location"] = f"/api/v1/subjects/{subject.id}"
         return SubjectResponse.from_domain(subject)
 
-    @router.get("/subjects", tags=["subjects"], summary="Список предметов",
+    @router.get("/subjects", tags=["subjects"],
+                summary="Список предметов (свои; admin — все)",
                 response_model=list[SubjectResponse])
     async def list_subjects(request: Request,
                             limit: int = Query(20, ge=1, le=100),
-                            offset: int = Query(0, ge=0)) -> list[SubjectResponse]:
-        items = await request.app.state.subject_service.list(limit, offset)
+                            offset: int = Query(0, ge=0),
+                            actor: Actor = Depends(authenticate)) -> list[SubjectResponse]:
+        items = await request.app.state.subject_service.list(limit, offset, actor=actor)
         return [SubjectResponse.from_domain(item) for item in items]
 
     @router.get("/subjects/{subject_id}", tags=["subjects"],
                 summary="Получить предмет", response_model=SubjectResponse,
                 responses=NOT_FOUND)
-    async def get_subject(request: Request, subject_id: int = Path(gt=0)) -> SubjectResponse:
-        item = await request.app.state.subject_service.get(subject_id)
+    async def get_subject(request: Request, subject_id: int = Path(gt=0),
+                          actor: Actor = Depends(authenticate)) -> SubjectResponse:
+        item = await request.app.state.subject_service.get(subject_id, actor=actor)
         return SubjectResponse.from_domain(item)
 
     @router.put("/subjects/{subject_id}", tags=["subjects"],
@@ -105,16 +142,18 @@ def create_crud_router() -> APIRouter:
                 response_model=SubjectResponse,
                 responses={**NOT_FOUND, **INVALID_INPUT})
     async def update_subject(body: SubjectUpdateRequest, request: Request,
-                             subject_id: int = Path(gt=0)) -> SubjectResponse:
+                             subject_id: int = Path(gt=0),
+                             actor: Actor = Depends(authenticate)) -> SubjectResponse:
         item = await request.app.state.subject_service.update(
-            subject_id, Subject(**body.model_dump())
+            subject_id, Subject(**body.model_dump()), actor=actor
         )
         return SubjectResponse.from_domain(item)
 
     @router.delete("/subjects/{subject_id}", status_code=204, tags=["subjects"],
                    summary="Удалить предмет", responses=NOT_FOUND)
-    async def delete_subject(request: Request, subject_id: int = Path(gt=0)) -> Response:
-        await request.app.state.subject_service.delete(subject_id)
+    async def delete_subject(request: Request, subject_id: int = Path(gt=0),
+                             actor: Actor = Depends(authenticate)) -> Response:
+        await request.app.state.subject_service.delete(subject_id, actor=actor)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     # ---------- задачи: создание, чтение и изменение состояния ----------
@@ -122,23 +161,28 @@ def create_crud_router() -> APIRouter:
                  summary="Создать учебную задачу", response_model=TaskResponse,
                  responses={**NOT_FOUND, **CONFLICT, **INVALID_INPUT})
     async def create_task(body: TaskCreateRequest, request: Request,
-                          response: Response) -> TaskResponse:
-        item = await request.app.state.task_service.create(Task(**body.model_dump()))
+                          response: Response,
+                          actor: Actor = Depends(authenticate)) -> TaskResponse:
+        item = await request.app.state.task_service.create(
+            Task(**body.model_dump()), actor=actor
+        )
         response.headers["Location"] = f"/api/v1/tasks/{item.id}"
         return TaskResponse.from_domain(item)
 
-    @router.get("/tasks", tags=["tasks"], summary="Список задач",
+    @router.get("/tasks", tags=["tasks"], summary="Список задач (свои; admin — все)",
                 response_model=list[TaskResponse])
     async def list_tasks(request: Request,
                          limit: int = Query(20, ge=1, le=100),
-                         offset: int = Query(0, ge=0)) -> list[TaskResponse]:
-        items = await request.app.state.task_service.list(limit, offset)
+                         offset: int = Query(0, ge=0),
+                         actor: Actor = Depends(authenticate)) -> list[TaskResponse]:
+        items = await request.app.state.task_service.list(limit, offset, actor=actor)
         return [TaskResponse.from_domain(item) for item in items]
 
     @router.get("/tasks/{task_id}", tags=["tasks"], summary="Получить задачу",
                 response_model=TaskResponse, responses=NOT_FOUND)
-    async def get_task(request: Request, task_id: int = Path(gt=0)) -> TaskResponse:
-        item = await request.app.state.task_service.get(task_id)
+    async def get_task(request: Request, task_id: int = Path(gt=0),
+                       actor: Actor = Depends(authenticate)) -> TaskResponse:
+        item = await request.app.state.task_service.get(task_id, actor=actor)
         return TaskResponse.from_domain(item)
 
     @router.patch("/tasks/{task_id}", tags=["tasks"],
@@ -146,15 +190,17 @@ def create_crud_router() -> APIRouter:
                   response_model=TaskResponse,
                   responses={**NOT_FOUND, **CONFLICT, **INVALID_INPUT})
     async def patch_task(body: TaskPatchRequest, request: Request,
-                         task_id: int = Path(gt=0)) -> TaskResponse:
+                         task_id: int = Path(gt=0),
+                         actor: Actor = Depends(authenticate)) -> TaskResponse:
         changes = body.model_dump(exclude_unset=True)
-        item = await request.app.state.task_service.patch(task_id, changes)
+        item = await request.app.state.task_service.patch(task_id, changes, actor=actor)
         return TaskResponse.from_domain(item)
 
     @router.delete("/tasks/{task_id}", status_code=204, tags=["tasks"],
                    summary="Удалить задачу", responses=NOT_FOUND)
-    async def delete_task(request: Request, task_id: int = Path(gt=0)) -> Response:
-        await request.app.state.task_service.delete(task_id)
+    async def delete_task(request: Request, task_id: int = Path(gt=0),
+                          actor: Actor = Depends(authenticate)) -> Response:
+        await request.app.state.task_service.delete(task_id, actor=actor)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     # ---------- учебные сессии ----------
@@ -163,24 +209,29 @@ def create_crud_router() -> APIRouter:
                  description="В одной транзакции блокирует пользователя (FOR UPDATE), "
                              "проверяет пересечение по времени и создаёт сессию.",
                  responses={**NOT_FOUND, **CONFLICT, **INVALID_INPUT})
-    async def schedule_session(body: StudySessionCreate, request: Request) -> StudySession:
+    async def schedule_session(body: StudySessionCreate, request: Request,
+                               actor: Actor = Depends(authenticate)) -> StudySession:
         session = StudySession(**body.model_dump())
-        return await request.app.state.study_session_service.schedule(session)
+        return await request.app.state.study_session_service.schedule(session, actor=actor)
 
-    @router.get("/study-sessions", tags=["study-sessions"], summary="Список учебных сессий")
+    @router.get("/study-sessions", tags=["study-sessions"],
+                summary="Список учебных сессий (свои; admin — все)")
     async def list_sessions(request: Request, limit: int = Query(20, ge=1, le=100),
-                            offset: int = Query(0, ge=0)) -> list[StudySession]:
-        return await request.app.state.study_session_repo.list(limit, offset)
+                            offset: int = Query(0, ge=0),
+                            actor: Actor = Depends(authenticate)) -> list[StudySession]:
+        return await request.app.state.study_session_service.list(limit, offset, actor=actor)
 
     @router.get("/study-sessions/{session_id}", tags=["study-sessions"],
                 summary="Получить учебную сессию", responses=NOT_FOUND)
-    async def get_session(request: Request, session_id: int = Path(gt=0)) -> StudySession:
-        return await request.app.state.study_session_repo.get_by_id(session_id)
+    async def get_session(request: Request, session_id: int = Path(gt=0),
+                          actor: Actor = Depends(authenticate)) -> StudySession:
+        return await request.app.state.study_session_service.get(session_id, actor=actor)
 
     @router.delete("/study-sessions/{session_id}", status_code=204, tags=["study-sessions"],
                    summary="Удалить учебную сессию", responses=NOT_FOUND)
-    async def delete_session(request: Request, session_id: int = Path(gt=0)) -> Response:
-        await request.app.state.study_session_repo.delete(session_id)
+    async def delete_session(request: Request, session_id: int = Path(gt=0),
+                             actor: Actor = Depends(authenticate)) -> Response:
+        await request.app.state.study_session_service.delete(session_id, actor=actor)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return router

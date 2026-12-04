@@ -3,6 +3,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from internal.domain import Subject, Task
 
 
+# Раньше в шаблонах стояло "\\s" в raw-строке: это буква «s» и обратный слэш, а не пробел,
+# поэтому адрес вроде student@example.com не проходил проверку.
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
 class StrictRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

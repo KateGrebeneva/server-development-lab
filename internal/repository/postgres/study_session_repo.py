@@ -55,18 +55,21 @@ class PostgresStudySessionRepository:
             raise ErrNotFound(f"study session {session_id}")
         return StudySession(**dict(row))
 
-    async def list(self, limit: int = 20, offset: int = 0) -> list[StudySession]:
+    async def list(
+        self, limit: int = 20, offset: int = 0, owner_id: int | None = None
+    ) -> list[StudySession]:
         limit, offset = normalize_page(limit, offset)
         query = """
             SELECT id, user_id, subject_id, goal, work_interval, short_break, long_break,
                    intervals_count, duration_minutes, status, scheduled_at,
                    started_at, completed_at, created_at, updated_at
             FROM study_sessions
+            WHERE ($3::bigint IS NULL OR user_id = $3)
             ORDER BY created_at DESC, id DESC
             LIMIT $1 OFFSET $2
         """
         with translate_errors():
-            rows = await self._db.fetch(query, limit, offset)
+            rows = await self._db.fetch(query, limit, offset, owner_id)
         return [StudySession(**dict(row)) for row in rows]
 
     async def delete(self, session_id: int) -> None:

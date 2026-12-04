@@ -70,6 +70,25 @@ class PostgresUserRepository:
             rows = await self._db.fetch(query, limit, offset)
         return [User(**dict(row)) for row in rows]
 
+    async def update(self, user: User) -> User:
+        """Обновляет профиль. Пароль меняется отдельной операцией, здесь его нет."""
+        query = """
+            UPDATE users
+            SET email = $1, name = $2, role = $3, avatar_url = $4, theme = $5,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = $6
+            RETURNING created_at, updated_at
+        """
+        with translate_errors():
+            row = await self._db.fetchrow(
+                query, user.email, user.name, user.role, user.avatar_url, user.theme, user.id
+            )
+        if row is None:
+            raise ErrNotFound(f"user {user.id}")
+        user.created_at = row["created_at"]
+        user.updated_at = row["updated_at"]
+        return user
+
     async def delete(self, user_id: int) -> None:
         query = "DELETE FROM users WHERE id = $1"
         with translate_errors():

@@ -3,3 +3,5 @@ uvicorn
 python-dotenv
 asyncpg
 pydantic>=2.6
+PyJWT>=2.8
+bcrypt>=4.1

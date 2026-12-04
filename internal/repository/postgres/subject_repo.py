@@ -44,17 +44,20 @@ class PostgresSubjectRepository:
             raise ErrNotFound(f"subject {subject_id}")
         return Subject(**dict(row))
 
-    async def list(self, limit: int = 20, offset: int = 0) -> list[Subject]:
+    async def list(
+        self, limit: int = 20, offset: int = 0, owner_id: int | None = None
+    ) -> list[Subject]:
         limit, offset = normalize_page(limit, offset)
         query = """
             SELECT id, user_id, name, color, category, time_studied_minutes,
                    created_at, updated_at
             FROM subjects
+            WHERE ($3::bigint IS NULL OR user_id = $3)
             ORDER BY created_at DESC, id DESC
             LIMIT $1 OFFSET $2
         """
         with translate_errors():
-            rows = await self._db.fetch(query, limit, offset)
+            rows = await self._db.fetch(query, limit, offset, owner_id)
         return [Subject(**dict(row)) for row in rows]
 
     async def update(self, subject: Subject) -> Subject:

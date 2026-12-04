@@ -1,8 +1,9 @@
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-from internal.domain import ErrConflict, ErrInvalidInput, Task
+from internal.domain import Actor, ErrConflict, ErrInvalidInput, Task
 from internal.repository.repository import SubjectRepository, TaskRepository
+from internal.service.access import ensure_owner_or_admin, owner_scope
 
 
 class TaskService:
@@ -20,25 +21,33 @@ class TaskService:
         self._subjects = subjects
         self._now = now or (lambda: datetime.now(timezone.utc))
 
-    async def create(self, task: Task) -> Task:
+    async def create(self, task: Task, *, actor: Actor) -> Task:
         task.title = task.title.strip()
         if not task.title:
             raise ErrInvalidInput("task title must not be empty")
         if task.priority not in self.ALLOWED_PRIORITIES:
             raise ErrInvalidInput("priority must be low, medium or high")
         self._validate_due_date(task.due_date)
-        # Бизнес-правило: задача может относиться только к существующему предмету.
-        await self._subjects.get_by_id(task.subject_id)
+        # Бизнес-правило: задача может относиться только к существующему предмету,
+        # а создать её может только владелец предмета (или администратор).
+        subject = await self._subjects.get_by_id(task.subject_id)
+        ensure_owner_or_admin(actor, subject.user_id)
         return await self._tasks.create(task)
 
-    async def get(self, task_id: int) -> Task:
-        return await self._tasks.get_by_id(task_id)
+    async def get(self, task_id: int, *, actor: Actor) -> Task:
+        task = await self._tasks.get_by_id(task_id)
+        # Владелец задачи определяется через её предмет.
+        subject = await self._subjects.get_by_id(task.subject_id)
+        ensure_owner_or_admin(actor, subject.user_id)
+        return task
 
-    async def list(self, limit: int = 20, offset: int = 0) -> list[Task]:
-        return await self._tasks.list(max(1, min(limit, 100)), max(0, offset))
+    async def list(self, limit: int = 20, offset: int = 0, *, actor: Actor) -> list[Task]:
+        return await self._tasks.list(
+            max(1, min(limit, 100)), max(0, offset), owner_scope(actor)
+        )
 
-    async def patch(self, task_id: int, changes: dict) -> Task:
-        task = await self.get(task_id)
+    async def patch(self, task_id: int, changes: dict, *, actor: Actor) -> Task:
+        task = await self.get(task_id, actor=actor)
 
         if "title" in changes:
             if changes["title"] is None:
@@ -79,5 +88,6 @@ class TaskService:
         if due_date <= self._now():
             raise ErrInvalidInput("due_date must be in the future")
 
-    async def delete(self, task_id: int) -> None:
+    async def delete(self, task_id: int, *, actor: Actor) -> None:
+        await self.get(task_id, actor=actor)
         await self._tasks.delete(task_id)

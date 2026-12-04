@@ -56,6 +56,11 @@
   <a href="docs/LAB8_VALIDATION.md">Лабораторная работа №8 — Валидация и обработка ошибок</a>
 </p>
 
+<p>
+  <img src="https://i.giphy.com/media/v1.Y2lkPTc5MGI3NjExdzJiNGprcGNycDBrd2Z4dnF1aGRscnNmZnlodnY5ODliNTd5dXRhbyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9cw/iEbPnIPyh9Exq/giphy.gif" width="47px"/>
+  <a href="docs/LAB9_AUTH.md">Лабораторная работа №9 — Аутентификация и авторизация (JWT, RBAC)</a>
+</p>
+
 ## 💻 О проекте
 
 **Studly** — веб-приложение для организации учебного процесса.

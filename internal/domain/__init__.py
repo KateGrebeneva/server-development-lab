@@ -1,20 +1,50 @@
+from internal.domain.actor import ADMIN_ROLE, Actor
 from internal.domain.errors import (
     DomainError,
     ErrAlreadyExists,
     ErrConflict,
+    ErrForbidden,
     ErrInvalidInput,
     ErrNotFound,
+    ErrUnauthorized,
 )
-from internal.domain.models import StudySession, Subject, Task, User
+from internal.domain.models import (
+    ActivityZone,
+    Achievement,
+    Goal,
+    Invitation,
+    ParentChild,
+    PomodoroInterval,
+    StudySession,
+    StudyTimeLog,
+    Subject,
+    Task,
+    User,
+    UserAchievement,
+    UserInviteCode,
+)
 
 __all__ = [
+    "ADMIN_ROLE",
+    "Achievement",
+    "ActivityZone",
+    "Actor",
     "DomainError",
     "ErrAlreadyExists",
     "ErrConflict",
+    "ErrForbidden",
     "ErrInvalidInput",
     "ErrNotFound",
+    "ErrUnauthorized",
+    "Goal",
+    "Invitation",
+    "ParentChild",
+    "PomodoroInterval",
     "StudySession",
+    "StudyTimeLog",
     "Subject",
     "Task",
     "User",
+    "UserAchievement",
+    "UserInviteCode",
 ]

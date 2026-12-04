@@ -10,7 +10,15 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from internal.domain import DomainError, ErrConflict, ErrInvalidInput, ErrNotFound, ErrAlreadyExists
+from internal.domain import (
+    DomainError,
+    ErrAlreadyExists,
+    ErrConflict,
+    ErrForbidden,
+    ErrInvalidInput,
+    ErrNotFound,
+    ErrUnauthorized,
+)
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 _old_record_factory = logging.getLogRecordFactory()
@@ -41,6 +49,8 @@ NOT_FOUND = {404: {"model": ErrorResponse, "description": "Ресурс не н�
 ALREADY_EXISTS = {409: {"model": ErrorResponse, "description": "Нарушение уникальности"}}
 CONFLICT = {409: {"model": ErrorResponse, "description": "Конфликт состояния или связи"}}
 INVALID_INPUT = {400: {"model": ErrorResponse, "description": "Неверные входные данные"}}
+UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Токен отсутствует, неверен или просрочен"}}
+FORBIDDEN = {403: {"model": ErrorResponse, "description": "Недостаточно прав или чужой ресурс"}}
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
@@ -92,7 +102,13 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def domain_handler(request: Request, exc: DomainError):
         rid = request_id_var.get()
-        if isinstance(exc, ErrNotFound):
+        headers = None
+        if isinstance(exc, ErrUnauthorized):
+            status, code = 401, "UNAUTHORIZED"
+            headers = {"WWW-Authenticate": "Bearer"}
+        elif isinstance(exc, ErrForbidden):
+            status, code = 403, "FORBIDDEN"
+        elif isinstance(exc, ErrNotFound):
             status, code = 404, "NOT_FOUND"
         elif isinstance(exc, (ErrConflict, ErrAlreadyExists)):
             status, code = 409, "CONFLICT"
@@ -105,13 +121,21 @@ def register_error_handlers(app: FastAPI) -> None:
             message = "internal server error"
         else:
             message = str(exc)
-        return JSONResponse(status_code=status, content=_payload(code, message, rid))
+        return JSONResponse(
+            status_code=status, content=_payload(code, message, rid), headers=headers
+        )
 
     @app.exception_handler(StarletteHTTPException)
     async def http_handler(request: Request, exc: StarletteHTTPException):
         rid = request_id_var.get()
         status = exc.status_code
-        code = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 415: "UNSUPPORTED_MEDIA_TYPE"}.get(status, f"HTTP_{status}")
+        code = {
+            401: "UNAUTHORIZED",
+            403: "FORBIDDEN",
+            404: "NOT_FOUND",
+            405: "METHOD_NOT_ALLOWED",
+            415: "UNSUPPORTED_MEDIA_TYPE",
+        }.get(status, f"HTTP_{status}")
         message = "resource not found" if status == 404 else str(exc.detail)
         return JSONResponse(status_code=status, content=_payload(code, message, rid))
 

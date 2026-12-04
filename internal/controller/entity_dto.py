@@ -1,9 +1,12 @@
 from datetime import date, datetime, time
 from pydantic import ConfigDict, Field, model_validator
-from internal.controller.dto import StrictRequest
+from internal.controller.dto import EMAIL_PATTERN, StrictRequest
 
 class UserCreateRequest(StrictRequest):
-    email: str = Field(min_length=3, max_length=255, pattern=r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    # Пароль нельзя обрезать по краям: он хэшируется ровно в том виде, в котором введён.
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+    email: str = Field(min_length=3, max_length=255, pattern=EMAIL_PATTERN)
     password: str = Field(min_length=8, max_length=255)
     name: str = Field(min_length=1, max_length=255)
     role: str = Field(default="student", pattern=r"^(student|parent|teacher|admin)$")
@@ -11,7 +14,7 @@ class UserCreateRequest(StrictRequest):
     theme: str = Field(default="light", pattern=r"^(light|dark|system)$")
 
 class UserUpdateRequest(StrictRequest):
-    email: str = Field(min_length=3, max_length=255, pattern=r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    email: str = Field(min_length=3, max_length=255, pattern=EMAIL_PATTERN)
     name: str = Field(min_length=1, max_length=255)
     role: str = Field(pattern=r"^(student|parent|teacher|admin)$")
     avatar_url: str | None = Field(default=None, max_length=500)
@@ -113,7 +116,7 @@ class ActivityZoneUpdateRequest(ActivityZoneCreateRequest): pass
 class InvitationCreateRequest(StrictRequest):
     code: str = Field(min_length=1, max_length=100)
     type: str = Field(pattern=r"^(parent|student)$")
-    email: str | None = Field(default=None, max_length=255, pattern=r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    email: str | None = Field(default=None, max_length=255, pattern=EMAIL_PATTERN)
     created_by_user_id: int = Field(gt=0)
     target_user_id: int | None = Field(default=None, gt=0)
     status: str = Field(default="pending", pattern=r"^(pending|accepted|expired)$")
