@@ -17,6 +17,7 @@ services:
       retries: 10
       start_period: 10s
 
+  # Одноразовый контейнер: накатывает миграции и завершается с кодом 0.
   migrate:
     image: migrate/migrate:v4.18.1
     volumes:
@@ -51,6 +52,36 @@ services:
       # Секрет подписи JWT берётся из .env; без него контейнер не запустится.
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       JWT_TTL: ${JWT_TTL:-3600}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # GET /api/v1/health отвечает 503 при недоступной БД: urlopen бросает HTTPError,
+    # python завершается с кодом 1, и контейнер получает статус unhealthy.
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/api/v1/health', timeout=2)"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Автотесты (модульные, HTTP-слой, интеграционные и сквозные) в контейнере:
+  #   docker compose --profile test run --rm tests
+  # Обычный `docker compose up` этот сервис не запускает.
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: test
+    environment:
+      TEST_DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
     depends_on:
       db:
         condition: service_healthy

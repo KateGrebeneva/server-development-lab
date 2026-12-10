@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studly — учёба под контролем</title>
+<style>
+:root{--p:#6d28d9;--p2:#7c3aed;--p3:#8b5cf6;--soft:#f1ecff;--bg:#f8f6ff;--line:#e6defc;--ink:#2e1065;--mute:#7a6aa6;--ok:#15803d;--bad:#b91c1c;--r:12px;--gap:16px;--pad:24px}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--p2)}
+button,input,select{font:inherit}
+input,select{width:100%;height:42px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r);background:#fff;color:var(--ink);transition:border-color .15s,box-shadow .15s}
+input::placeholder{color:#a99bd0}
+input:hover,select:hover{border-color:#cdbefa}
+input:focus,select:focus{outline:0;border-color:var(--p3);box-shadow:0 0 0 3px rgba(139,92,246,.18)}
+input:disabled{background:var(--soft);color:var(--mute)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--p2);padding:0}
+label{display:block;font-size:13px;font-weight:500;color:var(--mute);margin:0 0 6px}
+button{height:42px;background:var(--p2);color:#fff;border:0;border-radius:var(--r);padding:0 20px;font-weight:600;cursor:pointer;transition:background .15s,transform .05s}
+button:hover{background:var(--p)}button:active{transform:translateY(1px)}
+button.ghost{background:var(--soft);color:var(--p)}button.ghost:hover{background:var(--line)}
+button.link{height:auto;background:none;color:var(--mute);padding:4px 8px;font-weight:500;border-radius:8px}
+button.link:hover{color:var(--bad);background:#fef2f2}
+button:disabled{opacity:.5;cursor:default}
+.hidden{display:none!important}
+
+/* вход */
+#auth{min-height:100vh;display:grid;grid-template-columns:1fr 1fr}
+.hero{background:linear-gradient(150deg,var(--p) 0%,var(--p3) 100%);color:#fff;padding:56px;display:flex;flex-direction:column;justify-content:center}
+.hero h1{font-size:46px;margin:0 0 12px;letter-spacing:-1px}.hero p{font-size:18px;opacity:.92;max-width:420px;margin:0 0 16px}
+.hero ul{padding-left:20px;margin:0;opacity:.92;line-height:1.9}
+.authbox{display:flex;align-items:center;justify-content:center;padding:32px}
+.authbox .box{width:100%;max-width:380px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:0 10px 30px rgba(109,40,217,.08)}
+.authbox label{margin-top:14px}
+.seg{display:flex;background:var(--soft);border-radius:var(--r);padding:4px;margin-bottom:6px}
+.seg button{flex:1;height:36px;background:none;color:var(--mute)}.seg button.on{background:#fff;color:var(--p);box-shadow:0 1px 3px rgba(109,40,217,.15)}
+@media(max-width:800px){#auth{grid-template-columns:1fr}.hero{padding:32px}.hero h1{font-size:34px}}
+
+/* приложение */
+#app{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+nav{background:#fff;border-right:1px solid var(--line);padding:24px 16px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.logo{font-weight:800;font-size:24px;color:var(--p);padding:0 12px 20px;letter-spacing:-.5px}
+nav a{display:block;padding:10px 14px;border-radius:var(--r);color:var(--ink);text-decoration:none;font-weight:500;transition:background .15s}
+nav a:hover{background:var(--soft)}nav a.on{background:var(--p2);color:#fff}
+nav .sp{flex:1}
+.top{display:flex;align-items:center;gap:12px;padding:0 var(--pad);height:72px;border-bottom:1px solid var(--line);background:#fff}
+.top h1{margin:0;font-size:22px;flex:1}
+.top #uname{color:var(--mute);font-weight:500}
+.av{width:38px;height:38px;border-radius:50%;background:var(--soft);color:var(--p);display:grid;place-items:center;font-weight:700}
+.content{padding:var(--pad);max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:var(--gap)}
+@media(max-width:760px){#app{grid-template-columns:1fr}nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);padding:12px}.logo{width:100%;padding-bottom:8px}nav .sp{display:none}.content{padding:16px}}
+
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:var(--pad);box-shadow:0 1px 2px rgba(109,40,217,.04)}
+.card h3{margin:0 0 16px;font-size:16px;color:var(--p)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:var(--gap)}
+.stat{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px 24px}
+.stat b{display:block;font-size:32px;line-height:1.1;color:var(--p)}.stat span{color:var(--mute);font-size:14px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--gap);align-items:end}
+.form.dense{grid-template-columns:2fr repeat(4,minmax(120px,1fr))}
+@media(max-width:900px){.form.dense{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
+.field{min-width:0}
+.act{margin-top:20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.note{color:var(--mute);font-size:13px}
+.item{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--soft)}
+.item:first-of-type{padding-top:0}.item:last-child{border:0;padding-bottom:0}
+.item .t{flex:1;min-width:0}.item small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.chip{display:inline-block;border-radius:999px;padding:2px 12px;font-size:12.5px;font-weight:600;background:var(--soft);color:var(--p)}
+.chip.high{background:#fee2e2;color:var(--bad)}.chip.done{background:#dcfce7;color:var(--ok)}
+.swatch{width:14px;height:14px;border-radius:50%;flex:none}
+.bar{height:8px;border-radius:99px;background:var(--soft);overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--p2),var(--p3));border-radius:99px}
+.empty{color:var(--mute);padding:4px 0}
+.filters{display:flex;gap:8px;margin-bottom:16px}
+.filters button{height:34px;padding:0 16px;font-size:14px}
+.ach{display:flex;gap:14px;align-items:center}.ach.lock{opacity:.5}
+.ach .ic{width:44px;height:44px;border-radius:12px;background:var(--soft);color:var(--p);display:grid;place-items:center;font-size:20px}
+
+/* выбор цвета */
+.colors{display:flex;align-items:center;gap:10px;height:42px}
+.colors .dot{width:28px;height:28px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer;padding:0;transition:transform .1s}
+.colors .dot:hover{transform:scale(1.12);background:inherit}
+.colors .dot.on{box-shadow:0 0 0 2px var(--p2)}
+.colors .custom{position:relative;width:28px;height:28px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px var(--line);background:conic-gradient(#ef4444,#f59e0b,#22c55e,#06b6d4,#6366f1,#d946ef,#ef4444);flex:none}
+.colors .custom input{position:absolute;inset:-6px;width:44px;height:44px;opacity:0;cursor:pointer;padding:0;border:0}
+.colors .hex{margin-left:6px;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+
+#toast{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:9}
+#toast div{background:var(--ink);color:#fff;padding:12px 18px;border-radius:var(--r);box-shadow:0 8px 24px rgba(46,16,101,.25);max-width:360px}
+#toast div.err{background:var(--bad)}
+</style>
+</head>
+<body>
+
+<div id="auth" class="hidden">
+  <div class="hero">
+    <h1>Studly</h1>
+    <p>Планируйте учёбу, ставьте цели и не пересекайте свои занятия по времени.</p>
+    <ul><li>предметы и задачи</li><li>учебные сессии без накладок</li><li>цели и достижения</li></ul>
+  </div>
+  <div class="authbox"><div class="box">
+    <div class="seg"><button id="tabIn" class="on">Вход</button><button id="tabUp">Регистрация</button></div>
+    <div id="upOnly" class="hidden"><label>Имя</label><input id="aName"></div>
+    <label>Email</label><input id="aEmail" type="email">
+    <label>Пароль</label><input id="aPass" type="password">
+    <div id="roleBox" class="hidden"><label>Я</label><select id="aRole"><option value="student">Студент</option><option value="teacher">Преподаватель</option><option value="parent">Родитель</option></select></div>
+    <button id="aGo" style="width:100%;margin-top:16px">Войти</button>
+  </div></div>
+</div>
+
+<div id="app" class="hidden">
+  <nav>
+    <div class="logo">Studly</div>
+    <a href="#/" data-r="">Главная</a>
+    <a href="#/subjects" data-r="subjects">Предметы</a>
+    <a href="#/tasks" data-r="tasks">Задачи</a>
+    <a href="#/sessions" data-r="sessions">Сессии</a>
+    <a href="#/goals" data-r="goals">Цели</a>
+    <a href="#/achievements" data-r="achievements">Достижения</a>
+    <div class="sp"></div>
+    <a href="#/profile" data-r="profile">Профиль</a>
+  </nav>
+  <div>
+    <div class="top"><h1 id="title"></h1><span id="uname"></span><div class="av" id="av"></div></div>
+    <div class="content" id="view"></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const API = '/api/v1';
+const S = { token: sessionStorage.getItem('tok') || '', uid: null, role: '' };
+const $ = id => document.getElementById(id);
+
+// ---------- утилиты ----------
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e[k] = v; else if (v !== undefined && v !== null) e.setAttribute(k, v);
+  }
+  kids.flat().forEach(c => e.append(c instanceof Node ? c : document.createTextNode(c ?? '')));
+  return e;
+}
+function toast(msg, err) { const t = h('div', { class: err ? 'err' : '' }, msg); $('toast').append(t); setTimeout(() => t.remove(), 3800); }
+const MSG = { CONFLICT: 'Конфликт: время пересекается с другой сессией или действие уже выполнено', FORBIDDEN: 'Недостаточно прав',
+  UNAUTHORIZED: 'Неверные данные или сессия истекла', NOT_FOUND: 'Не найдено', VALIDATION_ERROR: 'Проверьте введённые данные' };
+async function api(method, path, body) {
+  const headers = {}; if (body) headers['Content-Type'] = 'application/json';
+  if (S.token) headers.Authorization = 'Bearer ' + S.token;
+  let r; try { r = await fetch(API + path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
+  catch { toast('Сервер недоступен', true); return { ok: false }; }
+  const data = r.status === 204 ? null : await r.json().catch(() => null);
+  if (r.status === 401 && S.token && !path.startsWith('/auth')) { logout(); toast('Сессия истекла, войдите снова', true); return { ok: false }; }
+  if (!r.ok) { const e = data && data.error; toast((e && MSG[e.code]) || (e && e.message) || 'Ошибка ' + r.status, true); }
+  return { ok: r.ok, status: r.status, data };
+}
+const dt = s => s ? new Date(s).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const d = s => s ? new Date(s).toLocaleDateString('ru-RU') : '—';
+const list = async p => { const r = await api('GET', p + (p.includes('?') ? '&' : '?') + 'limit=100'); return r.ok ? r.data : []; };
+const field = (label, input) => h('div', { class: 'field' }, h('label', {}, label), input);
+
+// ---------- вход ----------
+let up = false;
+function setMode(u) { up = u; $('tabIn').classList.toggle('on', !u); $('tabUp').classList.toggle('on', u);
+  $('upOnly').classList.toggle('hidden', !u); $('roleBox').classList.toggle('hidden', !u); $('aGo').textContent = u ? 'Создать аккаунт' : 'Войти'; }
+$('tabIn').onclick = () => setMode(false); $('tabUp').onclick = () => setMode(true);
+async function login(email, password) {
+  const r = await api('POST', '/auth/login', { email, password });
+  if (r.ok) { S.token = r.data.accessToken; sessionStorage.setItem('tok', S.token); boot(); }
+}
+$('aGo').onclick = async () => {
+  const email = $('aEmail').value.trim(), password = $('aPass').value;
+  if (up) {
+    const r = await api('POST', '/auth/register', { email, password, name: $('aName').value.trim(), role: $('aRole').value });
+    if (!r.ok) return; toast('Аккаунт создан');
+  }
+  login(email, password);
+};
+function logout() { S.token = ''; S.uid = null; sessionStorage.removeItem('tok'); boot(); }
+
+function decode(t) { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; } }
+function boot() {
+  const c = S.token && decode(S.token);
+  if (!c || c.exp * 1000 < Date.now()) { S.token = ''; $('auth').classList.remove('hidden'); $('app').classList.add('hidden'); return; }
+  S.uid = Number(c.sub); S.role = c.role;
+  $('auth').classList.add('hidden'); $('app').classList.remove('hidden'); route();
+  api('GET', '/users/' + S.uid).then(r => { if (r.ok) { $('uname').textContent = r.data.name; $('av').textContent = (r.data.name || '?')[0].toUpperCase(); } });
+}
+
+// ---------- страницы ----------
+const pages = {};
+const TITLES = { '': 'Главная', subjects: 'Предметы', tasks: 'Задачи', sessions: 'Учебные сессии', goals: 'Цели', achievements: 'Достижения', profile: 'Профиль' };
+async function route() {
+  if (!S.uid) return;
+  const r = (location.hash.replace(/^#\/?/, '') || '');
+  const key = r in pages ? r : '';
+  document.querySelectorAll('nav a[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === key));
+  $('title').textContent = TITLES[key];
+  const v = $('view'); v.replaceChildren(h('div', { class: 'empty' }, 'Загрузка…'));
+  const content = await pages[key]();
+  v.replaceChildren(...content);
+}
+window.addEventListener('hashchange', route);
+const rerender = route;
+
+pages[''] = async () => {
+  const [subjects, tasks, sessions, goals] = await Promise.all([list('/subjects'), list('/tasks'), list('/study-sessions'), list('/goals')]);
+  const open = tasks.filter(t => !t.is_completed);
+  const next = sessions.filter(s => new Date(s.scheduled_at) > new Date()).sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at)).slice(0, 4);
+  const st = (n, l) => h('div', { class: 'stat' }, h('b', {}, n), h('span', {}, l));
+  return [
+    h('div', { class: 'grid' }, st(subjects.length, 'предметов'), st(open.length, 'открытых задач'), st(next.length, 'ближайших сессий'), st(goals.filter(g => !g.is_completed).length, 'активных целей')),
+    h('div', { class: 'card' }, h('h3', {}, 'Ближайшие сессии'),
+      ...(next.length ? next.map(s => h('div', { class: 'item' }, h('div', { class: 't' }, s.goal, h('small', {}, dt(s.scheduled_at) + ' · ' + s.duration_minutes + ' мин')))) : [h('div', { class: 'empty' }, 'Нет запланированных сессий. ', h('a', { href: '#/sessions' }, 'Запланировать'))])),
+    h('div', { class: 'card' }, h('h3', {}, 'Открытые задачи'),
+      ...(open.length ? open.slice(0, 5).map(t => h('div', { class: 'item' }, h('div', { class: 't' }, t.title, h('small', {}, t.due_date ? 'до ' + dt(t.due_date) : 'без срока')), h('span', { class: 'chip ' + (t.priority === 'high' ? 'high' : '') }, t.priority))) : [h('div', { class: 'empty' }, 'Всё выполнено')]))
+  ];
+};
+
+const PALETTE = ['#8b5cf6', '#6366f1', '#06b6d4', '#22c55e', '#f59e0b', '#ef4444', '#ec4899'];
+function colorPicker(initial) {
+  const state = { value: initial }; const hex = h('span', { class: 'hex' }, initial);
+  const wrap = h('div', { class: 'colors' });
+  const dots = PALETTE.map(c => h('button', { type: 'button', class: 'dot', title: c, style: `background:${c}`, onclick: () => set(c) }));
+  const native = h('input', { type: 'color', value: initial, oninput: e => set(e.target.value) });
+  const custom = h('span', { class: 'custom', title: 'Свой цвет' }, native);
+  function set(c) { state.value = c; hex.textContent = c; native.value = c; dots.forEach(d => d.classList.toggle('on', d.title === c)); custom.style.background = PALETTE.includes(c) ? '' : c; }
+  wrap.append(...dots, custom, hex); set(initial);
+  return { el: wrap, get value() { return state.value; } };
+}
+
+pages.subjects = async () => {
+  const subjects = await list('/subjects');
+  const name = h('input', { placeholder: 'Например, Математика' }), color = colorPicker(PALETTE[0]);
+  const add = h('button', { onclick: async () => {
+    if (!name.value.trim()) return toast('Введите название', true);
+    const r = await api('POST', '/subjects', { user_id: S.uid, name: name.value.trim(), color: color.value });
+    if (r.ok) { toast('Предмет добавлен'); rerender(); } } }, 'Добавить предмет');
+  return [h('div', { class: 'card' }, h('h3', {}, 'Новый предмет'), h('div', { class: 'form' }, field('Название', name), field('Цвет', color.el)), h('div', { class: 'act' }, add)),
+    h('div', { class: 'card' }, h('h3', {}, 'Мои предметы'), ...(subjects.length ? subjects.map(s => h('div', { class: 'item' },
+      h('span', { class: 'swatch', style: `background:${/^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#8b5cf6'}` }),
+      h('div', { class: 't' }, s.name, h('small', {}, 'изучено ' + s.time_studied_minutes + ' мин')),
+      h('button', { class: 'link', onclick: async () => { if ((await api('DELETE', '/subjects/' + s.id)).ok) rerender(); } }, 'Удалить'))) : [h('div', { class: 'empty' }, 'Предметов пока нет')]))];
+};
+
+pages.tasks = async () => {
+  const [subjects, tasks] = await Promise.all([list('/subjects'), list('/tasks')]);
+  const subj = h('select', {}, ...subjects.map(s => h('option', { value: s.id }, s.name)));
+  const title = h('input', { placeholder: 'Что нужно сделать' });
+  const prio = h('select', {}, h('option', { value: 'medium' }, 'средний'), h('option', { value: 'high' }, 'высокий'), h('option', { value: 'low' }, 'низкий'));
+  const due = h('input', { type: 'datetime-local' });
+  const body = h('div');
+  let filter = 'all';
+  const draw = () => {
+    const shown = tasks.filter(t => filter === 'all' || (filter === 'open') === !t.is_completed);
+    body.replaceChildren(...(shown.length ? shown.map(t => h('div', { class: 'item' },
+      h('input', { type: 'checkbox', checked: t.is_completed ? '' : null, disabled: t.is_completed ? '' : null,
+        onchange: async () => { const r = await api('PATCH', '/tasks/' + t.id, { is_completed: true }); rerender(); } }),
+      h('div', { class: 't', style: t.is_completed ? 'text-decoration:line-through;opacity:.6' : '' }, t.title,
+        h('small', {}, (subjects.find(s => s.id === t.subject_id) || {}).name + (t.due_date ? ' · до ' + dt(t.due_date) : ''))),
+      h('span', { class: 'chip ' + (t.is_completed ? 'done' : t.priority === 'high' ? 'high' : '') }, t.is_completed ? 'готово' : t.priority),
+      h('button', { class: 'link', onclick: async () => { if ((await api('DELETE', '/tasks/' + t.id)).ok) rerender(); } }, 'Удалить'))) : [h('div', { class: 'empty' }, 'Задач нет')]));
+  };
+  const f = (key, text) => h('button', { class: 'ghost', onclick: () => { filter = key; draw(); } }, text);
+  draw();
+  return [h('div', { class: 'card' }, h('h3', {}, 'Новая задача'),
+      subjects.length ? h('div', {}, h('div', { class: 'form' }, field('Предмет', subj), field('Задача', title), field('Приоритет', prio), field('Срок (необязательно)', due)),
+        h('div', { class: 'act' }, h('button', { onclick: async () => {
+          if (!title.value.trim()) return toast('Введите задачу', true);
+          const b = { subject_id: Number(subj.value), title: title.value.trim(), priority: prio.value };
+          if (due.value) b.due_date = new Date(due.value).toISOString();
+          if ((await api('POST', '/tasks', b)).ok) { toast('Задача добавлена'); rerender(); } } }, 'Добавить')))
+        : h('div', { class: 'empty' }, 'Сначала ', h('a', { href: '#/subjects' }, 'создайте предмет')),),
+    h('div', { class: 'card' }, h('h3', {}, 'Мои задачи'), h('div', { class: 'filters' }, f('all', 'Все'), f('open', 'Открытые'), f('done', 'Выполненные')), body)];
+};
+
+pages.sessions = async () => {
+  const [subjects, sessions] = await Promise.all([list('/subjects'), list('/study-sessions')]);
+  const goal = h('input', { value: 'Подготовка к занятию' }), subj = h('select', {}, h('option', { value: '' }, 'Без предмета'), ...subjects.map(s => h('option', { value: s.id }, s.name)));
+  const dur = h('input', { type: 'number', min: 1, value: 60 });
+  const when = h('input', { type: 'datetime-local' });
+  const x = new Date(Date.now() + 864e5); x.setMinutes(0, 0, 0); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); when.value = x.toISOString().slice(0, 16);
+  sessions.sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at));
+  return [h('div', { class: 'card' }, h('h3', {}, 'Запланировать сессию'),
+      h('div', { class: 'form' }, field('Цель', goal), field('Предмет', subj), field('Начало', when), field('Минут', dur)),
+      h('div', { class: 'act' }, h('button', { onclick: async () => {
+        const b = { user_id: S.uid, goal: goal.value.trim(), duration_minutes: Number(dur.value), scheduled_at: new Date(when.value).toISOString() };
+        if (subj.value) b.subject_id = Number(subj.value);
+        if ((await api('POST', '/study-sessions', b)).ok) { toast('Сессия запланирована'); rerender(); } } }, 'Запланировать')),
+      h('div', { class: 'note', style: 'margin-top:12px' }, 'Сессии не могут пересекаться по времени.')),
+    h('div', { class: 'card' }, h('h3', {}, 'Расписание'), ...(sessions.length ? sessions.map(s => {
+      const end = new Date(new Date(s.scheduled_at).getTime() + s.duration_minutes * 60000);
+      return h('div', { class: 'item' }, h('div', { class: 't' }, s.goal, h('small', {}, dt(s.scheduled_at) + ' — ' + end.toLocaleTimeString('ru-RU', { timeStyle: 'short' }))),
+        h('span', { class: 'chip' }, s.status), h('button', { class: 'link', onclick: async () => { if ((await api('DELETE', '/study-sessions/' + s.id)).ok) rerender(); } }, 'Удалить')); })
+      : [h('div', { class: 'empty' }, 'Сессий пока нет')]))];
+};
+
+pages.goals = async () => {
+  const goals = await list('/goals');
+  const title = h('input', { placeholder: 'Например, 10 часов' }), type = h('select', {}, ...[['weekly', 'неделя'], ['daily', 'день'], ['monthly', 'месяц']].map(([v, t]) => h('option', { value: v }, t)));
+  const target = h('input', { type: 'number', min: 1, value: 10 });
+  const a = h('input', { type: 'date', value: new Date().toISOString().slice(0, 10) }), b = h('input', { type: 'date', value: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10) });
+  return [h('div', { class: 'card' }, h('h3', {}, 'Новая цель'), h('div', { class: 'form dense' }, field('Название', title), field('Период', type), field('Цель (число)', target), field('С', a), field('По', b)),
+      h('div', { class: 'act' }, h('button', { onclick: async () => {
+        if (!title.value.trim()) return toast('Введите название', true);
+        if ((await api('POST', '/goals', { user_id: S.uid, title: title.value.trim(), type: type.value, target_value: Number(target.value), period_start: a.value, period_end: b.value })).ok) { toast('Цель создана'); rerender(); } } }, 'Создать'))),
+    h('div', { class: 'card' }, h('h3', {}, 'Мои цели'), ...(goals.length ? goals.map(g => h('div', { class: 'item' }, h('div', { class: 't' }, g.title,
+      h('small', {}, d(g.period_start) + ' — ' + d(g.period_end) + ' · ' + g.current_value + ' / ' + g.target_value),
+      h('div', { class: 'bar' }, h('i', { style: `width:${Math.min(100, Math.round(100 * g.current_value / g.target_value))}%` }))),
+      h('button', { class: 'link', onclick: async () => { if ((await api('DELETE', '/goals/' + g.id)).ok) rerender(); } }, 'Удалить'))) : [h('div', { class: 'empty' }, 'Целей пока нет')]))];
+};
+
+pages.achievements = async () => {
+  const [all, mine] = await Promise.all([list('/achievements'), list('/user-achievements')]);
+  const got = new Map(mine.filter(u => u.user_id === S.uid).map(u => [u.achievement_id, u]));
+  return [h('div', { class: 'card' }, h('h3', {}, `Получено: ${got.size} из ${all.length}`), ...(all.length ? all.map(a => h('div', { class: 'item' },
+    h('div', { class: 'ach' + (got.has(a.id) ? '' : ' lock') }, h('div', { class: 'ic' }, got.has(a.id) ? '★' : '☆'), h('div', {}, h('b', {}, a.title), h('small', {}, a.description || ''))))) : [h('div', { class: 'empty' }, 'Справочник достижений пуст')]))];
+};
+
+pages.profile = async () => {
+  const r = await api('GET', '/users/' + S.uid); if (!r.ok) return [h('div', { class: 'empty' }, 'Не удалось загрузить профиль')];
+  const u = r.data, name = h('input', { value: u.name });
+  return [h('div', { class: 'card' }, h('h3', {}, 'Профиль'), h('div', { class: 'form' }, field('Имя', name), field('Email', h('input', { value: u.email, disabled: '' })), field('Роль', h('input', { value: u.role, disabled: '' }))),
+    h('div', { class: 'act' }, h('button', { onclick: async () => {
+      const b = { email: u.email, name: name.value.trim(), role: u.role, theme: u.theme, avatar_url: u.avatar_url };
+      if ((await api('PUT', '/users/' + S.uid, b)).ok) { toast('Сохранено'); boot(); } } }, 'Сохранить'), h('button', { class: 'ghost', onclick: logout }, 'Выйти')))];
+};
+
+boot();
+</script>
+</body>
+</html>

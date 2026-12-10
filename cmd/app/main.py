@@ -1,10 +1,14 @@
 import logging
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 
 from internal.auth import BcryptPasswordHasher, JwtProvider
 from internal.config.settings import load_config
+from internal.controller.access_log import register_access_log
 from internal.controller.auth_controller import create_auth_router
 from internal.controller.crud_controller import create_crud_router
 from internal.controller.entity_controller import create_entity_router
@@ -104,10 +108,36 @@ app.include_router(create_auth_router(), prefix="/api/v1")
 # Все остальные маршруты требуют Bearer-токен (authenticate навешен внутри роутеров).
 app.include_router(create_crud_router(), prefix="/api/v1")
 app.include_router(create_entity_router(), prefix="/api/v1")
+# Минимальный фронтенд (web/site.html) на «/» и тестовая панель API (web/index.html) на «/ui».
+# Тот же origin, поэтому CORS не нужен. В OpenAPI эти страницы не попадают.
+WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+
+
+def _page(name: str) -> HTMLResponse:
+    file = WEB_DIR / name
+    if not file.is_file():
+        return HTMLResponse("page not found", status_code=404)
+    return HTMLResponse(file.read_text(encoding="utf-8"))
+
+
+@app.get("/", include_in_schema=False, response_class=HTMLResponse)
+async def site() -> HTMLResponse:
+    return _page("site.html")
+
+
+@app.get("/ui", include_in_schema=False, response_class=HTMLResponse)
+async def ui() -> HTMLResponse:
+    return _page("index.html")
+
+
+# Порядок важен: access log регистрируется первым, т.е. оказывается внутри
+# middleware с X-Request-ID и пишет в журнал тот же requestId.
+register_access_log(app)
 register_error_handlers(app)
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("cmd.app.main:app", host="0.0.0.0", port=config.http_port, reload=True)
+    uvicorn.run("cmd.app.main:app", host="0.0.0.0", port=config.http_port, reload=True,
+                access_log=False)

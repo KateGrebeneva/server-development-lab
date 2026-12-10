@@ -52,8 +52,6 @@ INVALID_INPUT = {400: {"model": ErrorResponse, "description": "Неверные 
 UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Токен отсутствует, неверен или просрочен"}}
 FORBIDDEN = {403: {"model": ErrorResponse, "description": "Недостаточно прав или чужой ресурс"}}
 
-request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
-
 def _payload(code: str, message: str, request_id: str, details: list[dict[str, str]] | None = None):
     error: dict[str, Any] = {
         "code": code, "message": message, "requestId": request_id,

@@ -1,49 +1,93 @@
 openapi: 3.0.3
 info:
   title: Studly API
-  description: 'Спецификация REST API для веб-приложения организации учебного процесса Studly (Лабораторная работа. Лабораторная работа №9: аутентификация JWT (bearerAuth) и ролевая модель доступа.'
   version: 1.0.0
+  description: REST API веб-приложения организации учебного процесса Studly (итоговая версия, ЛР №10).
+    Аутентификация — JWT (bearerAuth), роли student, parent, teacher, admin. Публичны только /health,
+    /auth/register и /auth/login. Все ошибки возвращаются в едином формате Error.
 servers:
 - url: http://localhost:8080/api/v1
-  description: Локальный сервер разработки
+  description: Локальный запуск через Docker Compose
+security:
+- bearerAuth: []
 tags:
-- name: Auth
-  description: Регистрация и авторизация
-- name: Users
-  description: Пользователи (создание и списки — только admin)
-- name: Subjects
+- name: health
+  description: Состояние сервиса
+- name: auth
+  description: Регистрация и вход
+- name: users
+  description: Пользователи
+- name: subjects
   description: Учебные предметы
-- name: Tasks
+- name: tasks
   description: Учебные задачи
-- name: Goals
+- name: goals
   description: Учебные цели
-- name: StudySessions
-  description: Учебные сессии и Pomodoro
-- name: StudyTimeLogs
+- name: study-sessions
+  description: Учебные сессии (без пересечений по времени)
+- name: pomodoro-intervals
+  description: Интервалы Pomodoro
+- name: study-time-logs
   description: Учёт учебного времени
-- name: ActivityZones
-  description: Зоны активности и статистика
-- name: Achievements
-  description: Достижения
-- name: Invitations
-  description: Приглашения и связь родитель–учащийся
-- name: AI
-  description: AI-планирование и AI Study Companion
+- name: activity-zones
+  description: Зоны активности
+- name: achievements
+  description: Справочник достижений
+- name: user-achievements
+  description: Достижения пользователей
+- name: invitations
+  description: Приглашения
+- name: parent-children
+  description: Связь родитель–учащийся
+- name: user-invite-codes
+  description: Коды приглашений
 paths:
+  /health:
+    get:
+      tags:
+      - health
+      summary: Проверка работоспособности и доступности PostgreSQL
+      operationId: getHealth
+      description: Публичный. Выполняет `SELECT 1` к БД с таймаутом 2 с. 200 — приложение и БД доступны,
+        503 — БД недоступна (используется Docker healthcheck).
+      security: []
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: База данных недоступна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: DOWN
+                db: DOWN
+                timestamp: '2030-01-15T10:00:00Z'
   /auth/register:
     post:
-      summary: Регистрация учётной записи
       tags:
-      - Auth
+      - auth
+      summary: Регистрация пользователя
+      operationId: register
+      security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/RegisterRequest'
+            example:
+              email: student@example.com
+              password: StrongPass123
+              name: Иван Иванов
       responses:
         '201':
-          description: Учётная запись успешно создана
+          description: Создано
           content:
             application/json:
               schema:
@@ -52,22 +96,27 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '409':
           $ref: '#/components/responses/Conflict'
-      security: []
-      description: Публично. Пароль 8–72 символа хранится как bcrypt-хэш. Повторный email → 409 CONFLICT.
+        '500':
+          $ref: '#/components/responses/InternalError'
   /auth/login:
     post:
-      summary: Вход в систему и получение токена
       tags:
-      - Auth
+      - auth
+      summary: Вход и получение JWT
+      operationId: login
+      security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: student@example.com
+              password: StrongPass123
       responses:
         '200':
-          description: JWT с claims sub (id пользователя), role, iat, exp
+          description: Успешно
           content:
             application/json:
               schema:
@@ -76,1468 +125,78 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-      security: []
-      description: Публично. При любой ошибке учётных данных — 401 UNAUTHORIZED с сообщением «invalid email or password».
-  /subjects:
-    get:
-      summary: Получение списка учебных предметов
-      tags:
-      - Subjects
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: user_id
-        in: query
-        required: false
-        description: Идентификатор учащегося (для просмотра предметов родителем)
-        schema:
-          type: integer
-      - name: limit
-        in: query
-        required: false
-        schema:
-          type: integer
-          default: 20
-          minimum: 1
-          maximum: 100
-      - name: offset
-        in: query
-        required: false
-        schema:
-          type: integer
-          default: 0
-          minimum: 0
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/SubjectResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на просмотр предметов
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: Добавление учебного предмета
-      tags:
-      - Subjects
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateSubjectRequest'
-      responses:
-        '201':
-          description: Учебный предмет успешно создан
-          headers:
-            Location:
-              description: URI созданного предмета
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SubjectResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на создание предмета
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /subjects/{subject_id}:
-    parameters:
-    - name: subject_id
-      in: path
-      required: true
-      description: Идентификатор учебного предмета
-      schema:
-        type: integer
-    get:
-      summary: Получение учебного предмета по ID
-      tags:
-      - Subjects
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SubjectResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на просмотр предмета
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебный предмет не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    put:
-      summary: Полное обновление учебного предмета
-      tags:
-      - Subjects
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateSubjectRequest'
-      responses:
-        '200':
-          description: Учебный предмет успешно обновлён
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SubjectResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на изменение предмета
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебный предмет не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    patch:
-      summary: Частичное изменение учебного предмета
-      tags:
-      - Subjects
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchSubjectRequest'
-      responses:
-        '200':
-          description: Учебный предмет успешно изменён
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SubjectResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на изменение предмета
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебный предмет не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    delete:
-      summary: Удаление учебного предмета
-      tags:
-      - Subjects
-      security:
-      - bearerAuth: []
-      responses:
-        '204':
-          description: Учебный предмет успешно удалён
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на удаление предмета
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебный предмет не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /tasks:
-    get:
-      summary: Получение списка учебных задач
-      tags:
-      - Tasks
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: subject_id
-        in: query
-        required: false
-        description: Фильтр по учебному предмету
-        schema:
-          type: integer
-      - name: user_id
-        in: query
-        required: false
-        description: Идентификатор учащегося (для контроля задач родителем)
-        schema:
-          type: integer
-      - name: limit
-        in: query
-        required: false
-        schema:
-          type: integer
-          default: 20
-          minimum: 1
-          maximum: 100
-      - name: offset
-        in: query
-        required: false
-        schema:
-          type: integer
-          default: 0
-          minimum: 0
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/TaskResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на просмотр задач
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: Создание учебной задачи
-      tags:
-      - Tasks
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateTaskRequest'
-      responses:
-        '201':
-          description: Учебная задача успешно создана
-          headers:
-            Location:
-              description: URI созданной задачи
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TaskResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на создание задачи
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебный предмет не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /tasks/{task_id}:
-    parameters:
-    - name: task_id
-      in: path
-      required: true
-      description: Идентификатор учебной задачи
-      schema:
-        type: integer
-    patch:
-      summary: Изменение учебной задачи
-      tags:
-      - Tasks
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchTaskRequest'
-      responses:
-        '200':
-          description: Учебная задача успешно изменена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TaskResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на изменение задачи
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебная задача не найдена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Недопустимый переход состояния задачи
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    delete:
-      summary: Удаление учебной задачи
-      tags:
-      - Tasks
-      security:
-      - bearerAuth: []
-      responses:
-        '204':
-          description: Учебная задача успешно удалена
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на удаление задачи
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебная задача не найдена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /goals:
-    get:
-      summary: Получение списка учебных целей
-      tags:
-      - Goals
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: user_id
-        in: query
-        required: false
-        description: Идентификатор учащегося (для контроля целей родителем)
-        schema:
-          type: integer
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/GoalResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на просмотр целей
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: Создание учебной цели
-      tags:
-      - Goals
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateGoalRequest'
-      responses:
-        '201':
-          description: Учебная цель успешно создана
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GoalResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на создание цели
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /goals/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      description: Идентификатор учебной цели
-      schema:
-        type: integer
-    patch:
-      summary: Изменение учебной цели
-      tags:
-      - Goals
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchGoalRequest'
-      responses:
-        '200':
-          description: Учебная цель успешно изменена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GoalResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на изменение цели
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебная цель не найдена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    delete:
-      summary: Удаление учебной цели
-      tags:
-      - Goals
-      security:
-      - bearerAuth: []
-      responses:
-        '204':
-          description: Учебная цель успешно удалена
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на удаление цели
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебная цель не найдена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    get:
-      summary: 'Получение: цель'
-      tags:
-      - Goals
-      security: &id001
-      - bearerAuth: []
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GoalResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    put:
-      summary: 'Полное обновление: цель'
-      tags:
-      - Goals
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateGoalRequest'
-      responses:
-        '200':
-          description: Обновлено
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GoalResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /study-sessions:
-    get:
-      summary: Получение списка учебных сессий
-      tags:
-      - StudySessions
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/StudySessionResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: Создание и планирование учебной сессии
-      tags:
-      - StudySessions
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateStudySessionRequest'
-      responses:
-        '201':
-          description: Учебная сессия успешно создана
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StudySessionResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на создание сессии
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебный предмет не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /study-sessions/{id}:
-    patch:
-      summary: Изменение учебной сессии (состояние Pomodoro)
-      tags:
-      - StudySessions
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: id
-        in: path
-        required: true
-        description: Идентификатор учебной сессии
-        schema:
-          type: integer
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchStudySessionRequest'
-      responses:
-        '200':
-          description: Учебная сессия успешно изменена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StudySessionResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на изменение сессии
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебная сессия не найдена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Конфликт состояния учебной сессии
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    get:
-      summary: Получение учебной сессии
-      tags:
-      - StudySessions
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StudySessionResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    delete:
-      summary: Удаление учебной сессии
-      tags:
-      - StudySessions
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      responses:
-        '204':
-          description: Удалено
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /study-sessions/{id}/pomodoro-intervals:
-    get:
-      summary: Получение Pomodoro-интервалов учебной сессии
-      tags:
-      - StudySessions
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: id
-        in: path
-        required: true
-        description: Идентификатор учебной сессии
-        schema:
-          type: integer
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/PomodoroIntervalResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на просмотр интервалов
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Учебная сессия не найдена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /study-time-logs:
-    get:
-      summary: Получение учёта учебного времени
-      tags:
-      - StudyTimeLogs
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: user_id
-        in: query
-        required: false
-        description: Идентификатор учащегося (для просмотра учебного времени родителем)
-        schema:
-          type: integer
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/StudyTimeLogResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на просмотр учебного времени
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: Сохранение затраченного учебного времени
-      tags:
-      - StudyTimeLogs
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateStudyTimeLogRequest'
-      responses:
-        '201':
-          description: Учебное время успешно сохранено
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StudyTimeLogResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на сохранение учебного времени
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /activity-zones:
-    get:
-      summary: Получение зон активности
-      tags:
-      - ActivityZones
-      security:
-      - bearerAuth: []
-      parameters:
-      - name: user_id
-        in: query
-        required: false
-        description: Идентификатор учащегося (для просмотра статистики родителем)
-        schema:
-          type: integer
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ActivityZoneResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на просмотр статистики
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: 'Создание: зона активности'
-      tags:
-      - ActivityZones
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ActivityZoneRequest'
-      responses:
-        '201':
-          description: Создано
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ActivityZoneResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /achievements:
-    get:
-      summary: Получение справочника достижений
-      tags:
-      - Achievements
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/AchievementResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: 'Создание: достижение'
-      tags:
-      - Achievements
-      security: *id001
-      description: 'Доступ: только admin.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AchievementRequest'
-      responses:
-        '201':
-          description: Создано
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AchievementResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /user-achievements:
-    get:
-      summary: Получение достижений пользователя
-      tags:
-      - Achievements
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/UserAchievementResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: Выдача достижения пользователю
-      tags:
-      - Achievements
-      security: *id001
-      description: 'Доступ: только admin.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UserAchievementRequest'
-      responses:
-        '201':
-          description: Создано
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserAchievementResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /user-invite-codes:
-    get:
-      summary: Получение персонального кода приглашения
-      tags:
-      - Invitations
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/UserInviteCodeResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: 'Создание: код приглашения'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UserInviteCodeRequest'
-      responses:
-        '201':
-          description: Создано
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserInviteCodeResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /invitations:
-    post:
-      summary: Создание приглашения для связи аккаунтов
-      tags:
-      - Invitations
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateInvitationRequest'
-      responses:
-        '201':
-          description: Приглашение успешно создано
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InvitationResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на создание приглашения
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Целевой пользователь не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    get:
-      summary: 'Список: приглашение'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: создатель, адресат или admin.'
-      parameters: &id002
-      - name: limit
-        in: query
-        required: false
-        schema:
-          type: integer
-          default: 20
-          minimum: 1
-          maximum: 100
-      - name: offset
-        in: query
-        required: false
-        schema:
-          type: integer
-          default: 0
-          minimum: 0
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/InvitationResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-  /parent-children:
-    get:
-      summary: Получение связей родитель–учащийся
-      tags:
-      - Invitations
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ParentChildResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на просмотр связей
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    post:
-      summary: Связывание аккаунта учащегося с аккаунтом родителя
-      tags:
-      - Invitations
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateParentChildRequest'
-      responses:
-        '201':
-          description: Аккаунты успешно связаны
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ParentChildResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на связывание аккаунтов
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Конфликт — связь аккаунтов уже существует
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /ai/plans:
-    post:
-      summary: Получение персонализированного учебного плана
-      tags:
-      - AI
-      security:
-      - bearerAuth: []
-      responses:
-        '200':
-          description: Учебный план успешно получен
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AiPlanResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на AI-планирование
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '500':
-          description: Необработанная ошибка на стороне сервера
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /ai/study-companion:
-    post:
-      summary: Получение помощи при изучении учебного материала
-      tags:
-      - AI
-      security:
-      - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AiStudyCompanionRequest'
-      responses:
-        '200':
-          description: Помощь успешно получена
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AiStudyCompanionResponse'
-        '400':
-          description: Ошибка валидации данных
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Клиент не аутентифицирован
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Нет прав на использование AI Study Companion
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          description: Необработанная ошибка на стороне сервера
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/InternalError'
   /users:
-    get:
-      summary: Список пользователей
+    post:
       tags:
-      - Users
-      security: *id001
-      description: 'Доступ: только admin.'
-      parameters: *id002
+      - users
+      summary: Создать пользователя с любой ролью (только admin)
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - users
+      summary: Список пользователей (только admin)
+      operationId: listUsers
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
       responses:
         '200':
-          description: Успешный запрос
+          description: Успешно
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/UserResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-    post:
-      summary: Создание пользователя с любой ролью
-      tags:
-      - Users
-      security: *id001
-      description: 'Доступ: только admin.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateUserRequest'
-      responses:
-        '201':
-          description: Создан
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /users/by-email:
     get:
-      summary: Поиск пользователя по email
       tags:
-      - Users
-      security: *id001
-      description: 'Доступ: только admin.'
+      - users
+      summary: Найти пользователя по email (только admin)
+      operationId: getUserByEmail
       parameters:
       - name: email
         in: query
         required: true
         schema:
           type: string
+          format: email
       responses:
         '200':
-          description: Найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /users/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      description: Идентификатор пользователя
-      schema:
-        type: integer
-        minimum: 1
-    get:
-      summary: Получение пользователя
-      tags:
-      - Users
-      security: *id001
-      description: 'Доступ: сам пользователь или admin.'
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    put:
-      summary: Обновление профиля
-      tags:
-      - Users
-      security: *id001
-      description: 'Доступ: сам пользователь или admin; роль меняет только admin.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateUserRequest'
-      responses:
-        '200':
-          description: Обновлён
+          description: Успешно
           content:
             application/json:
               schema:
@@ -1550,70 +209,67 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    delete:
-      summary: Удаление пользователя
-      tags:
-      - Users
-      security: *id001
-      description: 'Доступ: сам пользователь или admin.'
-      responses:
-        '204':
-          description: Удалён
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /achievements/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      description: 'Идентификатор: достижение'
-      schema:
-        type: integer
-        minimum: 1
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /users/{user_id}:
     get:
-      summary: 'Получение: достижение'
       tags:
-      - Achievements
-      security: *id001
-      description: 'Доступ: любой аутентифицированный пользователь.'
+      - users
+      summary: Получить пользователя (себя или любого — admin)
+      operationId: getUser
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: Идентификатор пользователя
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
       responses:
         '200':
-          description: Успешный запрос
+          description: Успешно
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AchievementResponse'
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
     put:
-      summary: 'Полное обновление: достижение'
       tags:
-      - Achievements
-      security: *id001
-      description: 'Доступ: только admin.'
+      - users
+      summary: Обновить профиль (роль меняет только admin)
+      operationId: updateUser
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: Идентификатор пользователя
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AchievementRequest'
+              $ref: '#/components/schemas/UserUpdateRequest'
       responses:
         '200':
-          description: Обновлено
+          description: Успешно
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AchievementResponse'
+                $ref: '#/components/schemas/UserResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1624,68 +280,25 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
     delete:
-      summary: 'Удаление: достижение'
       tags:
-      - Achievements
-      security: *id001
-      description: 'Доступ: только admin.'
+      - users
+      summary: Удалить пользователя (себя или любого — admin)
+      operationId: deleteUser
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: Идентификатор пользователя
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
       responses:
         '204':
-          description: Удалено
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /study-time-logs/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      description: 'Идентификатор: запись учёта времени'
-      schema:
-        type: integer
-        minimum: 1
-    get:
-      summary: 'Получение: запись учёта времени'
-      tags:
-      - StudyTimeLogs
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StudyTimeLogResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    put:
-      summary: 'Полное обновление: запись учёта времени'
-      tags:
-      - StudyTimeLogs
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StudyTimeLogRequest'
-      responses:
-        '200':
-          description: Обновлено
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StudyTimeLogResponse'
+          description: Удалено, тело ответа пустое
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1694,349 +307,187 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    delete:
-      summary: 'Удаление: запись учёта времени'
-      tags:
-      - StudyTimeLogs
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      responses:
-        '204':
-          description: Удалено
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /activity-zones/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      description: 'Идентификатор: зона активности'
-      schema:
-        type: integer
-        minimum: 1
-    get:
-      summary: 'Получение: зона активности'
-      tags:
-      - ActivityZones
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ActivityZoneResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    put:
-      summary: 'Полное обновление: зона активности'
-      tags:
-      - ActivityZones
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ActivityZoneRequest'
-      responses:
-        '200':
-          description: Обновлено
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ActivityZoneResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    delete:
-      summary: 'Удаление: зона активности'
-      tags:
-      - ActivityZones
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      responses:
-        '204':
-          description: Удалено
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /invitations/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      description: 'Идентификатор: приглашение'
-      schema:
-        type: integer
-        minimum: 1
-    get:
-      summary: 'Получение: приглашение'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: создатель, адресат или admin.'
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InvitationResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    put:
-      summary: 'Полное обновление: приглашение'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: создатель или admin.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InvitationRequest'
-      responses:
-        '200':
-          description: Обновлено
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InvitationResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    delete:
-      summary: 'Удаление: приглашение'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: создатель или admin.'
-      responses:
-        '204':
-          description: Удалено
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /parent-children/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      description: 'Идентификатор: связь родитель–ребёнок'
-      schema:
-        type: integer
-        minimum: 1
-    get:
-      summary: 'Получение: связь родитель–ребёнок'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: родитель, ребёнок или admin.'
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ParentChildResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    put:
-      summary: 'Полное обновление: связь родитель–ребёнок'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: родитель или admin.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ParentChildRequest'
-      responses:
-        '200':
-          description: Обновлено
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ParentChildResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    delete:
-      summary: 'Удаление: связь родитель–ребёнок'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: родитель или admin.'
-      responses:
-        '204':
-          description: Удалено
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /user-invite-codes/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      description: 'Идентификатор: код приглашения'
-      schema:
-        type: integer
-        minimum: 1
-    get:
-      summary: 'Получение: код приглашения'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserInviteCodeResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    put:
-      summary: 'Полное обновление: код приглашения'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UserInviteCodeRequest'
-      responses:
-        '200':
-          description: Обновлено
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserInviteCodeResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    delete:
-      summary: 'Удаление: код приглашения'
-      tags:
-      - Invitations
-      security: *id001
-      description: 'Доступ: владелец записи или admin; чужая запись → 403.'
-      responses:
-        '204':
-          description: Удалено
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /pomodoro-intervals:
-    get:
-      summary: 'Список: интервал Pomodoro'
-      tags:
-      - StudySessions
-      security: *id001
-      description: 'Доступ: владелец сессии или admin.'
-      parameters: *id002
-      responses:
-        '200':
-          description: Успешный запрос
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/PomodoroIntervalResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /subjects:
     post:
-      summary: 'Создание: интервал Pomodoro'
       tags:
-      - StudySessions
-      security: *id001
-      description: 'Доступ: владелец сессии или admin.'
+      - subjects
+      summary: Создать предмет
+      operationId: createSubject
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PomodoroIntervalRequest'
+              $ref: '#/components/schemas/SubjectCreateRequest'
       responses:
         '201':
           description: Создано
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PomodoroIntervalResponse'
+                $ref: '#/components/schemas/SubjectResponse'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - subjects
+      summary: Список предметов (свои; admin — все)
+      operationId: listSubjects
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SubjectResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /subjects/{subject_id}:
+    get:
+      tags:
+      - subjects
+      summary: Получить предмет
+      operationId: getSubject
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        description: Идентификатор предмета
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubjectResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+      - subjects
+      summary: Полностью обновить предмет
+      operationId: updateSubject
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        description: Идентификатор предмета
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubjectUpdateRequest'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubjectResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - subjects
+      summary: Удалить предмет
+      operationId: deleteSubject
+      parameters:
+      - name: subject_id
+        in: path
+        required: true
+        description: Идентификатор предмета
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tasks:
+    post:
+      tags:
+      - tasks
+      summary: Создать учебную задачу
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2047,53 +498,726 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - tasks
+      summary: Список задач (свои; admin — все)
+      operationId: listTasks
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TaskResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tasks/{task_id}:
+    get:
+      tags:
+      - tasks
+      summary: Получить задачу
+      operationId: getTask
+      parameters:
+      - name: task_id
+        in: path
+        required: true
+        description: Идентификатор задачи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags:
+      - tasks
+      summary: Изменить задачу или отметить выполненной
+      operationId: patchTask
+      parameters:
+      - name: task_id
+        in: path
+        required: true
+        description: Идентификатор задачи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskPatchRequest'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - tasks
+      summary: Удалить задачу
+      operationId: deleteTask
+      parameters:
+      - name: task_id
+        in: path
+        required: true
+        description: Идентификатор задачи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /study-sessions:
+    post:
+      tags:
+      - study-sessions
+      summary: Запланировать учебную сессию (транзакция)
+      operationId: scheduleStudySession
+      description: В одной транзакции блокирует пользователя (FOR UPDATE), проверяет пересечение по времени
+        с его активными сессиями и создаёт новую. Пересечение — 409 CONFLICT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleStudySessionRequest'
+            example:
+              user_id: 1
+              subject_id: 1
+              goal: Подготовка к экзамену
+              duration_minutes: 60
+              scheduled_at: '2030-01-15T10:00:00Z'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudySessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - study-sessions
+      summary: Список учебных сессий (свои; admin — все)
+      operationId: listStudySessions
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StudySessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /study-sessions/{session_id}:
+    get:
+      tags:
+      - study-sessions
+      summary: Получить учебную сессию
+      operationId: getStudySession
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        description: Идентификатор сессии
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudySessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - study-sessions
+      summary: Удалить учебную сессию
+      operationId: deleteStudySession
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        description: Идентификатор сессии
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /study-sessions/{session_id}/pomodoro-intervals:
+    get:
+      tags:
+      - pomodoro-intervals
+      summary: Интервалы Pomodoro сессии
+      operationId: listSessionIntervals
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        description: Идентификатор сессии
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PomodoroInterval'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /goals:
+    post:
+      tags:
+      - goals
+      summary: Создать цель (свои записи; admin — любые)
+      operationId: createGoal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - goals
+      summary: 'Список: цель (свои; admin — все)'
+      operationId: listGoals
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /goals/{id}:
+    get:
+      tags:
+      - goals
+      summary: Получить цель
+      operationId: getGoal
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+      - goals
+      summary: Полностью обновить цель (свои записи; admin — любые)
+      operationId: updateGoal
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalUpdateRequest'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - goals
+      summary: Удалить цель (свои записи; admin — любые)
+      operationId: deleteGoal
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /achievements:
+    post:
+      tags:
+      - achievements
+      summary: Создать достижение (только admin)
+      operationId: createAchievement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AchievementCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Achievement'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - achievements
+      summary: 'Список: достижение (свои; admin — все)'
+      operationId: listAchievements
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Achievement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /achievements/{id}:
+    get:
+      tags:
+      - achievements
+      summary: Получить достижение
+      operationId: getAchievement
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Achievement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+      - achievements
+      summary: Полностью обновить достижение (только admin)
+      operationId: updateAchievement
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AchievementUpdateRequest'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Achievement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - achievements
+      summary: Удалить достижение (только admin)
+      operationId: deleteAchievement
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /pomodoro-intervals:
+    post:
+      tags:
+      - pomodoro-intervals
+      summary: Создать интервал Pomodoro (свои записи; admin — любые)
+      operationId: createPomodoroInterval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PomodoroIntervalCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PomodoroInterval'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - pomodoro-intervals
+      summary: 'Список: интервал Pomodoro (свои; admin — все)'
+      operationId: listPomodoroIntervals
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PomodoroInterval'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /pomodoro-intervals/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      description: 'Идентификатор: интервал Pomodoro'
-      schema:
-        type: integer
-        minimum: 1
     get:
-      summary: 'Получение: интервал Pomodoro'
       tags:
-      - StudySessions
-      security: *id001
-      description: 'Доступ: владелец сессии или admin.'
+      - pomodoro-intervals
+      summary: Получить интервал Pomodoro
+      operationId: getPomodoroInterval
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
       responses:
         '200':
-          description: Успешный запрос
+          description: Успешно
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PomodoroIntervalResponse'
+                $ref: '#/components/schemas/PomodoroInterval'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
     put:
-      summary: 'Полное обновление: интервал Pomodoro'
       tags:
-      - StudySessions
-      security: *id001
-      description: 'Доступ: владелец сессии или admin.'
+      - pomodoro-intervals
+      summary: Полностью обновить интервал Pomodoro (свои записи; admin — любые)
+      operationId: updatePomodoroInterval
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PomodoroIntervalRequest'
+              $ref: '#/components/schemas/PomodoroIntervalUpdateRequest'
       responses:
         '200':
-          description: Обновлено
+          description: Успешно
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PomodoroIntervalResponse'
+                $ref: '#/components/schemas/PomodoroInterval'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2104,75 +1228,961 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
     delete:
-      summary: 'Удаление: интервал Pomodoro'
       tags:
-      - StudySessions
-      security: *id001
-      description: 'Доступ: владелец сессии или admin.'
+      - pomodoro-intervals
+      summary: Удалить интервал Pomodoro (свои записи; admin — любые)
+      operationId: deletePomodoroInterval
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
       responses:
         '204':
-          description: Удалено
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /study-time-logs:
+    post:
+      tags:
+      - study-time-logs
+      summary: Создать запись учёта времени (свои записи; admin — любые)
+      operationId: createStudyTimeLog
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudyTimeLogCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyTimeLog'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - study-time-logs
+      summary: 'Список: запись учёта времени (свои; admin — все)'
+      operationId: listStudyTimeLogs
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StudyTimeLog'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /study-time-logs/{id}:
+    get:
+      tags:
+      - study-time-logs
+      summary: Получить запись учёта времени
+      operationId: getStudyTimeLog
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyTimeLog'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+      - study-time-logs
+      summary: Полностью обновить запись учёта времени (свои записи; admin — любые)
+      operationId: updateStudyTimeLog
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudyTimeLogUpdateRequest'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyTimeLog'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - study-time-logs
+      summary: Удалить запись учёта времени (свои записи; admin — любые)
+      operationId: deleteStudyTimeLog
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /activity-zones:
+    post:
+      tags:
+      - activity-zones
+      summary: Создать зону активности (свои записи; admin — любые)
+      operationId: createActivityZone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivityZoneCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityZone'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - activity-zones
+      summary: 'Список: зону активности (свои; admin — все)'
+      operationId: listActivityZones
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ActivityZone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /activity-zones/{id}:
+    get:
+      tags:
+      - activity-zones
+      summary: Получить зону активности
+      operationId: getActivityZone
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityZone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+      - activity-zones
+      summary: Полностью обновить зону активности (свои записи; admin — любые)
+      operationId: updateActivityZone
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivityZoneUpdateRequest'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityZone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - activity-zones
+      summary: Удалить зону активности (свои записи; admin — любые)
+      operationId: deleteActivityZone
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /invitations:
+    post:
+      tags:
+      - invitations
+      summary: Создать приглашение (свои записи; admin — любые)
+      operationId: createInvitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - invitations
+      summary: 'Список: приглашение (свои; admin — все)'
+      operationId: listInvitations
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Invitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /invitations/{id}:
+    get:
+      tags:
+      - invitations
+      summary: Получить приглашение
+      operationId: getInvitation
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+      - invitations
+      summary: Полностью обновить приглашение (свои записи; admin — любые)
+      operationId: updateInvitation
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationUpdateRequest'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - invitations
+      summary: Удалить приглашение (свои записи; admin — любые)
+      operationId: deleteInvitation
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /parent-children:
+    post:
+      tags:
+      - parent-children
+      summary: Создать связь родитель–учащийся (свои записи; admin — любые)
+      operationId: createParentChild
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParentChildCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParentChild'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - parent-children
+      summary: 'Список: связь родитель–учащийся (свои; admin — все)'
+      operationId: listParentChilds
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParentChild'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /parent-children/{id}:
+    get:
+      tags:
+      - parent-children
+      summary: Получить связь родитель–учащийся
+      operationId: getParentChild
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParentChild'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+      - parent-children
+      summary: Полностью обновить связь родитель–учащийся (свои записи; admin — любые)
+      operationId: updateParentChild
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParentChildUpdateRequest'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParentChild'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - parent-children
+      summary: Удалить связь родитель–учащийся (свои записи; admin — любые)
+      operationId: deleteParentChild
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /user-invite-codes:
+    post:
+      tags:
+      - user-invite-codes
+      summary: Создать код приглашения (свои записи; admin — любые)
+      operationId: createUserInviteCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInviteCodeCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInviteCode'
+          headers:
+            Location:
+              description: URL созданной записи
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - user-invite-codes
+      summary: 'Список: код приглашения (свои; admin — все)'
+      operationId: listUserInviteCodes
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserInviteCode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /user-invite-codes/{id}:
+    get:
+      tags:
+      - user-invite-codes
+      summary: Получить код приглашения
+      operationId: getUserInviteCode
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInviteCode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags:
+      - user-invite-codes
+      summary: Полностью обновить код приглашения (свои записи; admin — любые)
+      operationId: updateUserInviteCode
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInviteCodeUpdateRequest'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInviteCode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+      - user-invite-codes
+      summary: Удалить код приглашения (свои записи; admin — любые)
+      operationId: deleteUserInviteCode
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор записи
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /user-achievements:
+    post:
+      tags:
+      - user-achievements
+      summary: Выдать достижение пользователю (только admin)
+      operationId: createUserAchievement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserAchievementCreateRequest'
+      responses:
+        '201':
+          description: Создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAchievement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+      - user-achievements
+      summary: Список достижений пользователей (свои; admin — все)
+      operationId: listUserAchievements
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserAchievement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /user-achievements/{user_id}/{achievement_id}:
-    parameters:
-    - name: user_id
-      in: path
-      required: true
-      description: Идентификатор пользователя
-      schema:
-        type: integer
-        minimum: 1
-    - name: achievement_id
-      in: path
-      required: true
-      description: Идентификатор достижения
-      schema:
-        type: integer
-        minimum: 1
     get:
-      summary: Получение достижения пользователя
       tags:
-      - Achievements
-      security: *id001
-      description: 'Доступ: владелец или admin.'
+      - user-achievements
+      summary: Получить достижение пользователя
+      operationId: getUserAchievement
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: Идентификатор пользователя
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: achievement_id
+        in: path
+        required: true
+        description: Идентификатор достижения
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
       responses:
         '200':
-          description: Успешный запрос
+          description: Успешно
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserAchievementResponse'
+                $ref: '#/components/schemas/UserAchievement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
     put:
-      summary: Обновление прогресса
       tags:
-      - Achievements
-      security: *id001
-      description: 'Доступ: только admin.'
+      - user-achievements
+      summary: Обновить прогресс (только admin)
+      operationId: updateUserAchievement
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: Идентификатор пользователя
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: achievement_id
+        in: path
+        required: true
+        description: Идентификатор достижения
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UserAchievementProgressRequest'
+              $ref: '#/components/schemas/UserAchievementUpdateRequest'
       responses:
         '200':
-          description: Обновлено
+          description: Успешно
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserAchievementResponse'
+                $ref: '#/components/schemas/UserAchievement'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2183,43 +2193,109 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
     delete:
-      summary: Отзыв достижения
       tags:
-      - Achievements
-      security: *id001
-      description: 'Доступ: только admin.'
+      - user-achievements
+      summary: Отозвать достижение (только admin)
+      operationId: deleteUserAchievement
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: Идентификатор пользователя
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: achievement_id
+        in: path
+        required: true
+        description: Идентификатор достижения
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
       responses:
         '204':
-          description: Удалено
+          description: Удалено, тело ответа пустое
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-  /health:
-    get:
-      summary: Проверка работоспособности и доступности БД
-      tags:
-      - Auth
-      security: []
-      description: Публичный эндпоинт.
-      responses:
-        '200':
-          description: Приложение и БД доступны
-        '503':
-          description: БД недоступна
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: 'JWT из POST /auth/login. Заголовок: Authorization: Bearer <accessToken>. Публичны только /health, /auth/register, /auth/login.'
+      description: 'JWT из POST /auth/login. Заголовок: Authorization: Bearer <accessToken>.'
+  parameters:
+    limit:
+      name: limit
+      in: query
+      description: Размер страницы
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    offset:
+      name: offset
+      in: query
+      description: Смещение
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+  responses:
+    BadRequest:
+      description: Ошибка валидации (VALIDATION_ERROR, MALFORMED_JSON, INVALID_INPUT)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Токен отсутствует, неверен или просрочен (UNAUTHORIZED)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Недостаточно прав или чужой ресурс (FORBIDDEN)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Ресурс не найден (NOT_FOUND)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Нарушение уникальности или бизнес-правила, например пересечение сессий (CONFLICT)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: Внутренняя ошибка сервера (INTERNAL_ERROR); подробности наружу не передаются
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
     RegisterRequest:
       type: object
+      description: Самостоятельная регистрация. Роль admin недоступна.
       required:
       - email
       - password
@@ -2227,20 +2303,17 @@ components:
       properties:
         email:
           type: string
-          format: email
+          minLength: 3
           maxLength: 255
-          example: student@example.com
+          format: email
         password:
           type: string
           minLength: 8
           maxLength: 72
-          format: password
-          example: password123
         name:
           type: string
           minLength: 1
           maxLength: 255
-          example: Иван Иванов
         role:
           type: string
           enum:
@@ -2248,7 +2321,7 @@ components:
           - parent
           - teacher
           default: student
-          description: 'Роль admin при регистрации недоступна: её назначает администратор.'
+      additionalProperties: false
     LoginRequest:
       type: object
       required:
@@ -2257,24 +2330,84 @@ components:
       properties:
         email:
           type: string
+          minLength: 3
+          maxLength: 255
           format: email
-          example: student@example.com
         password:
           type: string
-          example: password
+          minLength: 1
+          maxLength: 255
+      additionalProperties: false
+    AuthResponse:
+      type: object
+      required:
+      - accessToken
+      - tokenType
+      - expiresIn
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          default: Bearer
+        expiresIn:
+          type: integer
+          format: int64
     UserResponse:
       type: object
+      required:
+      - id
+      - email
+      - name
+      - role
+      - avatar_url
+      - theme
+      - created_at
+      - updated_at
       properties:
         id:
           type: integer
-          example: 1
+          format: int64
         email:
           type: string
-          format: email
-          example: student@example.com
         name:
           type: string
-          example: Иван Иванов
+        role:
+          type: string
+        avatar_url:
+          type: string
+          nullable: true
+        theme:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+    UserCreateRequest:
+      type: object
+      description: Создание пользователя с любой ролью (только admin).
+      required:
+      - email
+      - password
+      - name
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 255
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 255
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
         role:
           type: string
           enum:
@@ -2282,21 +2415,56 @@ components:
           - parent
           - teacher
           - admin
-          example: student
+          default: student
         avatar_url:
           type: string
-          example: https://example.com/avatar.png
+          maxLength: 500
+          nullable: true
         theme:
           type: string
-          example: light
-        created_at:
+          enum:
+          - light
+          - dark
+          - system
+          default: light
+      additionalProperties: false
+    UserUpdateRequest:
+      type: object
+      description: Роль может менять только admin.
+      required:
+      - email
+      - name
+      - role
+      - theme
+      properties:
+        email:
           type: string
-          format: date-time
-        updated_at:
+          minLength: 3
+          maxLength: 255
+          format: email
+        name:
           type: string
-          format: date-time
-      description: Пользователь без полей password и password_hash
-    CreateSubjectRequest:
+          minLength: 1
+          maxLength: 255
+        role:
+          type: string
+          enum:
+          - student
+          - parent
+          - teacher
+          - admin
+        avatar_url:
+          type: string
+          maxLength: 500
+          nullable: true
+        theme:
+          type: string
+          enum:
+          - light
+          - dark
+          - system
+      additionalProperties: false
+    SubjectCreateRequest:
       type: object
       required:
       - user_id
@@ -2304,145 +2472,618 @@ components:
       properties:
         user_id:
           type: integer
-          example: 1
+          format: int64
+          minimum: 1
         name:
           type: string
-          example: Математика
+          minLength: 1
+          maxLength: 255
         color:
           type: string
-          example: '#4F46E5'
+          pattern: ^#[0-9A-Fa-f]{6}$
+          default: '#7012CE'
         category:
           type: string
-          example: exact
-    UpdateSubjectRequest:
+          maxLength: 50
+          nullable: true
+        time_studied_minutes:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
+      additionalProperties: false
+    SubjectUpdateRequest:
       type: object
       required:
       - user_id
       - name
       - color
-      - category
       properties:
         user_id:
           type: integer
-          example: 1
+          format: int64
+          minimum: 1
         name:
           type: string
-          example: Математика
+          minLength: 1
+          maxLength: 255
         color:
           type: string
-          example: '#4F46E5'
+          pattern: ^#[0-9A-Fa-f]{6}$
         category:
           type: string
-          example: exact
-    PatchSubjectRequest:
-      type: object
-      properties:
-        name:
-          type: string
-          example: Алгебра
-        color:
-          type: string
-          example: '#22C55E'
-        category:
-          type: string
-          example: exact
+          maxLength: 50
+          nullable: true
+        time_studied_minutes:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
+      additionalProperties: false
     SubjectResponse:
       type: object
+      required:
+      - id
+      - user_id
+      - name
+      - color
+      - category
+      - time_studied_minutes
+      - created_at
+      - updated_at
       properties:
         id:
           type: integer
-          example: 1
+          format: int64
         user_id:
           type: integer
-          example: 1
+          format: int64
         name:
           type: string
-          example: Математика
         color:
           type: string
-          example: '#4F46E5'
         category:
           type: string
-          example: exact
+          nullable: true
         time_studied_minutes:
           type: integer
-          example: 120
+          format: int64
         created_at:
           type: string
           format: date-time
+          nullable: true
         updated_at:
           type: string
           format: date-time
-    CreateTaskRequest:
+          nullable: true
+    TaskCreateRequest:
       type: object
+      description: due_date, если задан, должен содержать часовой пояс и быть в будущем.
       required:
       - subject_id
       - title
       properties:
         subject_id:
           type: integer
-          example: 1
+          format: int64
+          minimum: 1
         title:
           type: string
-          example: Решить задачи по теме
+          minLength: 1
+          maxLength: 500
         description:
           type: string
-          example: Задачи 1–10
+          nullable: true
         priority:
           type: string
-          example: high
+          enum:
+          - low
+          - medium
+          - high
+          default: medium
         due_date:
           type: string
           format: date-time
-    PatchTaskRequest:
+          nullable: true
+      additionalProperties: false
+    TaskPatchRequest:
       type: object
+      description: Частичное изменение. is_completed можно менять только на true, повторное завершение
+        даёт 409.
       properties:
         title:
           type: string
-          example: Решить задачи по теме
+          minLength: 1
+          maxLength: 500
+          nullable: true
         description:
           type: string
-          example: Задачи 1–10
+          nullable: true
         priority:
           type: string
-          example: high
+          enum:
+          - low
+          - medium
+          - high
+          nullable: true
         is_completed:
           type: boolean
-          example: true
+          nullable: true
         due_date:
           type: string
           format: date-time
+          nullable: true
+      additionalProperties: false
     TaskResponse:
       type: object
+      required:
+      - id
+      - subject_id
+      - title
+      - description
+      - priority
+      - is_completed
+      - due_date
+      - created_at
+      - updated_at
       properties:
         id:
           type: integer
-          example: 1
+          format: int64
         subject_id:
           type: integer
-          example: 1
+          format: int64
         title:
           type: string
-          example: Решить задачи по теме
         description:
           type: string
-          example: Задачи 1–10
+          nullable: true
         priority:
           type: string
-          example: high
         is_completed:
           type: boolean
-          example: false
         due_date:
           type: string
           format: date-time
+          nullable: true
         created_at:
           type: string
           format: date-time
+          nullable: true
         updated_at:
           type: string
           format: date-time
-    CreateGoalRequest:
+          nullable: true
+    ScheduleStudySessionRequest:
+      type: object
+      description: 'Планирование учебной сессии: интервалы [scheduled_at, scheduled_at + duration_minutes)
+        одного пользователя не должны пересекаться (иначе 409). scheduled_at — с часовым поясом.'
+      required:
+      - user_id
+      - goal
+      - duration_minutes
+      - scheduled_at
+      properties:
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+        subject_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        goal:
+          type: string
+          minLength: 1
+          maxLength: 500
+        duration_minutes:
+          type: integer
+          format: int64
+          minimum: 1
+        scheduled_at:
+          type: string
+          format: date-time
+      additionalProperties: false
+    StudySessionResponse:
+      type: object
+      required:
+      - id
+      - user_id
+      - subject_id
+      - goal
+      - work_interval
+      - short_break
+      - long_break
+      - intervals_count
+      - duration_minutes
+      - status
+      - scheduled_at
+      - started_at
+      - completed_at
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        user_id:
+          type: integer
+          format: int64
+        subject_id:
+          type: integer
+          format: int64
+          nullable: true
+        goal:
+          type: string
+        work_interval:
+          type: integer
+          format: int64
+          default: 25
+        short_break:
+          type: integer
+          format: int64
+          default: 5
+        long_break:
+          type: integer
+          format: int64
+          default: 15
+        intervals_count:
+          type: integer
+          format: int64
+          default: 4
+        duration_minutes:
+          type: integer
+          format: int64
+        status:
+          type: string
+          default: planned
+        scheduled_at:
+          type: string
+          format: date-time
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+    Goal:
+      type: object
+      required:
+      - id
+      - user_id
+      - title
+      - type
+      - target_value
+      - current_value
+      - color
+      - is_completed
+      - period_start
+      - period_end
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        user_id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        type:
+          type: string
+        target_value:
+          type: integer
+          format: int64
+        current_value:
+          type: integer
+          format: int64
+          default: 0
+        color:
+          type: string
+          default: '#7012CE'
+          nullable: true
+        is_completed:
+          type: boolean
+          default: false
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+    Achievement:
+      type: object
+      required:
+      - id
+      - code
+      - title
+      - description
+      - icon_name
+      - color
+      - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        code:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        icon_name:
+          type: string
+          nullable: true
+        color:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+    PomodoroInterval:
+      type: object
+      required:
+      - id
+      - session_id
+      - index_in_session
+      - type
+      - planned_minutes
+      - actual_minutes
+      - started_at
+      - finished_at
+      - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        session_id:
+          type: integer
+          format: int64
+        index_in_session:
+          type: integer
+          format: int64
+        type:
+          type: string
+        planned_minutes:
+          type: integer
+          format: int64
+        actual_minutes:
+          type: integer
+          format: int64
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+    StudyTimeLog:
+      type: object
+      required:
+      - id
+      - user_id
+      - subject_id
+      - session_id
+      - date
+      - minutes_studied
+      - tasks_completed
+      - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        user_id:
+          type: integer
+          format: int64
+        subject_id:
+          type: integer
+          format: int64
+          nullable: true
+        session_id:
+          type: integer
+          format: int64
+          nullable: true
+        date:
+          type: string
+          format: date
+        minutes_studied:
+          type: integer
+          format: int64
+          default: 0
+        tasks_completed:
+          type: integer
+          format: int64
+          default: 0
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+    ActivityZone:
+      type: object
+      required:
+      - id
+      - user_id
+      - time_slot
+      - time_start
+      - time_end
+      - score
+      - date
+      - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        user_id:
+          type: integer
+          format: int64
+        time_slot:
+          type: string
+        time_start:
+          type: string
+          format: time
+        time_end:
+          type: string
+          format: time
+        score:
+          type: integer
+          format: int64
+          default: 0
+        date:
+          type: string
+          format: date
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+    Invitation:
+      type: object
+      required:
+      - id
+      - code
+      - type
+      - email
+      - created_by_user_id
+      - target_user_id
+      - status
+      - expires_at
+      - created_at
+      - accepted_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        code:
+          type: string
+        type:
+          type: string
+        email:
+          type: string
+          nullable: true
+        created_by_user_id:
+          type: integer
+          format: int64
+        target_user_id:
+          type: integer
+          format: int64
+          nullable: true
+        status:
+          type: string
+          default: pending
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        accepted_at:
+          type: string
+          format: date-time
+          nullable: true
+    ParentChild:
+      type: object
+      required:
+      - id
+      - parent_id
+      - child_id
+      - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        parent_id:
+          type: integer
+          format: int64
+        child_id:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+    UserInviteCode:
+      type: object
+      required:
+      - id
+      - user_id
+      - code
+      - created_at
+      - expires_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        user_id:
+          type: integer
+          format: int64
+        code:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+    UserAchievement:
+      type: object
+      required:
+      - user_id
+      - achievement_id
+      - progress
+      - unlocked_at
+      - created_at
+      properties:
+        user_id:
+          type: integer
+          format: int64
+        achievement_id:
+          type: integer
+          format: int64
+        progress:
+          type: integer
+          format: int64
+          default: 0
+        unlocked_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+    GoalCreateRequest:
       type: object
       required:
       - user_id
@@ -2452,335 +3093,449 @@ components:
       - period_start
       - period_end
       properties:
-        user_id: &id003
+        user_id:
           type: integer
-        title: &id005
+          format: int64
+          minimum: 1
+        title:
           type: string
+          minLength: 1
+          maxLength: 500
         type:
           type: string
           enum:
           - daily
           - weekly
           - monthly
-        target_value: *id003
-        current_value: *id003
+        target_value:
+          type: integer
+          format: int64
+          minimum: 1
+        current_value:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
         color:
           type: string
           pattern: ^#[0-9A-Fa-f]{6}$
+          default: '#7012CE'
+          nullable: true
         is_completed:
           type: boolean
-        period_start: &id004
-          type: string
-          format: date
-        period_end: *id004
-    PatchGoalRequest:
-      type: object
-      properties:
-        title:
-          type: string
-          example: Заниматься 10 часов в неделю
-        type:
-          type: string
-          example: time
-        target_value:
-          type: integer
-          example: 600
-        current_value:
-          type: integer
-          example: 120
-        color:
-          type: string
-          example: '#F59E0B'
-        is_completed:
-          type: boolean
-          example: false
+          default: false
         period_start:
           type: string
           format: date
         period_end:
           type: string
           format: date
-    GoalResponse:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
-        user_id:
-          type: integer
-          example: 1
-        title:
-          type: string
-          example: Заниматься 10 часов в неделю
-        type:
-          type: string
-          example: time
-        target_value:
-          type: integer
-          example: 600
-        current_value:
-          type: integer
-          example: 120
-        color:
-          type: string
-          example: '#F59E0B'
-        is_completed:
-          type: boolean
-          example: false
-        period_start:
-          type: string
-          format: date
-        period_end:
-          type: string
-          format: date
-    CreateStudySessionRequest:
+      additionalProperties: false
+    GoalUpdateRequest:
       type: object
       required:
-      - subject_id
+      - user_id
+      - title
+      - type
+      - target_value
+      - period_start
+      - period_end
       properties:
-        subject_id:
-          type: integer
-          example: 1
-        goal:
-          type: string
-          example: Повторить формулы
-        work_interval:
-          type: integer
-          example: 25
-        short_break:
-          type: integer
-          example: 5
-        long_break:
-          type: integer
-          example: 15
-        intervals_count:
-          type: integer
-          example: 4
-        duration_minutes:
-          type: integer
-          example: 100
-        scheduled_at:
-          type: string
-          format: date-time
-    PatchStudySessionRequest:
-      type: object
-      properties:
-        goal:
-          type: string
-          example: Повторить формулы
-        status:
-          type: string
-          example: started
-        started_at:
-          type: string
-          format: date-time
-        completed_at:
-          type: string
-          format: date-time
-        duration_minutes:
-          type: integer
-          example: 100
-    StudySessionResponse:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
         user_id:
           type: integer
-          example: 1
-        subject_id:
-          type: integer
-          example: 1
-        goal:
+          format: int64
+          minimum: 1
+        title:
           type: string
-          example: Повторить формулы
-        work_interval:
-          type: integer
-          example: 25
-        short_break:
-          type: integer
-          example: 5
-        long_break:
-          type: integer
-          example: 15
-        intervals_count:
-          type: integer
-          example: 4
-        duration_minutes:
-          type: integer
-          example: 100
-        status:
-          type: string
-          example: scheduled
-        scheduled_at:
-          type: string
-          format: date-time
-        started_at:
-          type: string
-          format: date-time
-        completed_at:
-          type: string
-          format: date-time
-    PomodoroIntervalResponse:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
-        session_id:
-          type: integer
-          example: 1
-        index_in_session:
-          type: integer
-          example: 1
+          minLength: 1
+          maxLength: 500
         type:
           type: string
-          example: work
+          enum:
+          - daily
+          - weekly
+          - monthly
+        target_value:
+          type: integer
+          format: int64
+          minimum: 1
+        current_value:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
+        color:
+          type: string
+          pattern: ^#[0-9A-Fa-f]{6}$
+          default: '#7012CE'
+          nullable: true
+        is_completed:
+          type: boolean
+          default: false
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+      additionalProperties: false
+    AchievementCreateRequest:
+      type: object
+      required:
+      - code
+      - title
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 100
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          nullable: true
+        icon_name:
+          type: string
+          maxLength: 100
+          nullable: true
+        color:
+          type: string
+          pattern: ^#[0-9A-Fa-f]{6}$
+          nullable: true
+      additionalProperties: false
+    AchievementUpdateRequest:
+      type: object
+      required:
+      - code
+      - title
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 100
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          nullable: true
+        icon_name:
+          type: string
+          maxLength: 100
+          nullable: true
+        color:
+          type: string
+          pattern: ^#[0-9A-Fa-f]{6}$
+          nullable: true
+      additionalProperties: false
+    PomodoroIntervalCreateRequest:
+      type: object
+      required:
+      - session_id
+      - index_in_session
+      - type
+      - planned_minutes
+      properties:
+        session_id:
+          type: integer
+          format: int64
+          minimum: 1
+        index_in_session:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - work
+          - short_break
+          - long_break
         planned_minutes:
           type: integer
-          example: 25
+          format: int64
+          minimum: 1
         actual_minutes:
           type: integer
-          example: 25
+          format: int64
+          minimum: 0
+          nullable: true
         started_at:
           type: string
           format: date-time
+          nullable: true
         finished_at:
           type: string
           format: date-time
-    CreateStudyTimeLogRequest:
+          nullable: true
+      additionalProperties: false
+    PomodoroIntervalUpdateRequest:
       type: object
       required:
+      - session_id
+      - index_in_session
+      - type
+      - planned_minutes
+      properties:
+        session_id:
+          type: integer
+          format: int64
+          minimum: 1
+        index_in_session:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - work
+          - short_break
+          - long_break
+        planned_minutes:
+          type: integer
+          format: int64
+          minimum: 1
+        actual_minutes:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+    StudyTimeLogCreateRequest:
+      type: object
+      required:
+      - user_id
       - date
-      - minutes_studied
       properties:
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
         subject_id:
           type: integer
-          example: 1
+          format: int64
+          minimum: 1
+          nullable: true
         session_id:
           type: integer
-          example: 1
+          format: int64
+          minimum: 1
+          nullable: true
         date:
           type: string
           format: date
-          example: '2026-09-17'
         minutes_studied:
           type: integer
-          example: 50
+          format: int64
+          minimum: 0
+          default: 0
         tasks_completed:
           type: integer
-          example: 2
-    StudyTimeLogResponse:
+          format: int64
+          minimum: 0
+          default: 0
+      additionalProperties: false
+    StudyTimeLogUpdateRequest:
       type: object
+      required:
+      - user_id
+      - date
       properties:
-        id:
-          type: integer
-          example: 1
         user_id:
           type: integer
-          example: 1
+          format: int64
+          minimum: 1
         subject_id:
           type: integer
-          example: 1
+          format: int64
+          minimum: 1
+          nullable: true
         session_id:
           type: integer
-          example: 1
+          format: int64
+          minimum: 1
+          nullable: true
         date:
           type: string
           format: date
-          example: '2026-09-17'
         minutes_studied:
           type: integer
-          example: 50
+          format: int64
+          minimum: 0
+          default: 0
         tasks_completed:
           type: integer
-          example: 2
-    ActivityZoneResponse:
+          format: int64
+          minimum: 0
+          default: 0
+      additionalProperties: false
+    ActivityZoneCreateRequest:
       type: object
+      required:
+      - user_id
+      - time_slot
+      - time_start
+      - time_end
+      - date
       properties:
-        id:
-          type: integer
-          example: 1
         user_id:
           type: integer
-          example: 1
+          format: int64
+          minimum: 1
         time_slot:
           type: string
-          example: morning
+          minLength: 1
+          maxLength: 20
         time_start:
           type: string
-          example: 08:00:00
+          format: time
         time_end:
           type: string
-          example: '12:00:00'
+          format: time
         score:
           type: integer
-          example: 80
+          format: int64
+          minimum: 0
+          default: 0
         date:
           type: string
           format: date
-          example: '2026-09-17'
-    AchievementResponse:
+      additionalProperties: false
+    ActivityZoneUpdateRequest:
       type: object
-      properties:
-        id:
-          type: integer
-          example: 1
-        code:
-          type: string
-          example: first_session
-        title:
-          type: string
-          example: Первая сессия
-        description:
-          type: string
-          example: Завершите первую учебную сессию
-        icon_name:
-          type: string
-          example: trophy
-        color:
-          type: string
-          example: '#EAB308'
-    UserAchievementResponse:
-      type: object
+      required:
+      - user_id
+      - time_slot
+      - time_start
+      - time_end
+      - date
       properties:
         user_id:
           type: integer
-          example: 1
-        achievement_id:
-          type: integer
-          example: 1
-    UserInviteCodeResponse:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
-        code:
+          format: int64
+          minimum: 1
+        time_slot:
           type: string
-          example: STUDENT-INVITE
-    CreateInvitationRequest:
+          minLength: 1
+          maxLength: 20
+        time_start:
+          type: string
+          format: time
+        time_end:
+          type: string
+          format: time
+        score:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
+        date:
+          type: string
+          format: date
+      additionalProperties: false
+    InvitationCreateRequest:
       type: object
       required:
-      - target_user_id
+      - code
+      - type
+      - created_by_user_id
       properties:
-        target_user_id:
-          type: integer
-          example: 2
-    InvitationResponse:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
+        code:
+          type: string
+          minLength: 1
+          maxLength: 100
+        type:
+          type: string
+          enum:
+          - parent
+          - student
+        email:
+          type: string
+          maxLength: 255
+          format: email
+          nullable: true
         created_by_user_id:
           type: integer
-          example: 3
+          format: int64
+          minimum: 1
         target_user_id:
           type: integer
-          example: 2
-    CreateParentChildRequest:
+          format: int64
+          minimum: 1
+          nullable: true
+        status:
+          type: string
+          enum:
+          - pending
+          - accepted
+          - expired
+          default: pending
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        accepted_at:
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+    InvitationUpdateRequest:
+      type: object
+      required:
+      - code
+      - type
+      - created_by_user_id
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 100
+        type:
+          type: string
+          enum:
+          - parent
+          - student
+        email:
+          type: string
+          maxLength: 255
+          format: email
+          nullable: true
+        created_by_user_id:
+          type: integer
+          format: int64
+          minimum: 1
+        target_user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        status:
+          type: string
+          enum:
+          - pending
+          - accepted
+          - expired
+          default: pending
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        accepted_at:
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+    ParentChildCreateRequest:
       type: object
       required:
       - parent_id
@@ -2788,43 +3543,157 @@ components:
       properties:
         parent_id:
           type: integer
-          example: 3
+          format: int64
+          minimum: 1
         child_id:
           type: integer
-          example: 2
-    ParentChildResponse:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
-        parent_id:
-          type: integer
-          example: 3
-        child_id:
-          type: integer
-          example: 2
-    AiPlanResponse:
-      type: object
-      properties:
-        plan:
-          type: string
-          example: Персонализированный учебный план
-    AiStudyCompanionRequest:
+          format: int64
+          minimum: 1
+      additionalProperties: false
+    ParentChildUpdateRequest:
       type: object
       required:
-      - material
+      - parent_id
+      - child_id
       properties:
-        material:
-          type: string
-          example: Учебный материал по теме
-    AiStudyCompanionResponse:
+        parent_id:
+          type: integer
+          format: int64
+          minimum: 1
+        child_id:
+          type: integer
+          format: int64
+          minimum: 1
+      additionalProperties: false
+    UserInviteCodeCreateRequest:
       type: object
+      required:
+      - user_id
+      - code
       properties:
-        help:
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+        code:
           type: string
-          example: Помощь при изучении учебного материала
-    ErrorResponse:
+          minLength: 1
+          maxLength: 20
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+    UserInviteCodeUpdateRequest:
+      type: object
+      required:
+      - user_id
+      - code
+      properties:
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+        code:
+          type: string
+          minLength: 1
+          maxLength: 20
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+    UserAchievementCreateRequest:
+      type: object
+      required:
+      - user_id
+      - achievement_id
+      properties:
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+        achievement_id:
+          type: integer
+          format: int64
+          minimum: 1
+        progress:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100
+          default: 0
+        unlocked_at:
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+    UserAchievementUpdateRequest:
+      type: object
+      required:
+      - progress
+      properties:
+        progress:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100
+        unlocked_at:
+          type: string
+          format: date-time
+          nullable: true
+      additionalProperties: false
+    HealthResponse:
+      type: object
+      required:
+      - status
+      - db
+      - timestamp
+      properties:
+        status:
+          type: string
+          enum:
+          - UP
+          - DOWN
+          example: UP
+        db:
+          type: string
+          enum:
+          - UP
+          - DOWN
+          example: UP
+        timestamp:
+          type: string
+          format: date-time
+        app_name:
+          type: string
+          description: Только при status=UP
+          example: Studly API
+        version:
+          type: string
+          description: Только при status=UP
+          example: 1.0.0
+        environment:
+          type: string
+          description: Только при status=UP
+          example: production
+        uptime:
+          type: number
+          description: Секунды с запуска. Только при status=UP
+          example: 125.4
+    FieldIssue:
+      type: object
+      required:
+      - field
+      - issue
+      properties:
+        field:
+          type: string
+          example: password
+        issue:
+          type: string
+          example: String should have at least 8 characters
+    Error:
       type: object
       required:
       - error
@@ -2839,307 +3708,21 @@ components:
           properties:
             code:
               type: string
-              enum:
-              - VALIDATION_ERROR
-              - MALFORMED_JSON
-              - INVALID_INPUT
-              - NOT_FOUND
-              - CONFLICT
-              - INTERNAL_ERROR
               example: VALIDATION_ERROR
+              description: VALIDATION_ERROR, MALFORMED_JSON, INVALID_INPUT (400); UNAUTHORIZED (401);
+                FORBIDDEN (403); NOT_FOUND (404); METHOD_NOT_ALLOWED (405); CONFLICT (409); INTERNAL_ERROR
+                (500); для прочих статусов — HTTP_<код>.
             message:
               type: string
               example: request validation failed
             details:
               type: array
               items:
-                type: object
-                required:
-                - field
-                - issue
-                properties:
-                  field:
-                    type: string
-                    example: name
-                  issue:
-                    type: string
-                    example: String should have at least 1 character
+                $ref: '#/components/schemas/FieldIssue'
             requestId:
               type: string
               format: uuid
+              description: Совпадает с заголовком X-Request-ID и полем requestId в access log.
             timestamp:
               type: string
               format: date-time
-    AuthResponse:
-      type: object
-      properties:
-        accessToken:
-          type: string
-          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-        tokenType:
-          type: string
-          example: Bearer
-        expiresIn:
-          type: integer
-          description: Время жизни токена, секунды
-          example: 3600
-    CreateUserRequest:
-      type: object
-      required:
-      - email
-      - password
-      - name
-      properties:
-        email:
-          type: string
-          format: email
-        password:
-          type: string
-          minLength: 8
-          maxLength: 255
-          format: password
-        name:
-          type: string
-        role:
-          type: string
-          enum:
-          - student
-          - parent
-          - teacher
-          - admin
-          default: student
-        avatar_url:
-          type: string
-          nullable: true
-        theme:
-          type: string
-          enum:
-          - light
-          - dark
-          - system
-          default: light
-    UpdateUserRequest:
-      type: object
-      required:
-      - email
-      - name
-      - role
-      - theme
-      properties:
-        email:
-          type: string
-          format: email
-        name:
-          type: string
-        role:
-          type: string
-          enum:
-          - student
-          - parent
-          - teacher
-          - admin
-        avatar_url:
-          type: string
-          nullable: true
-        theme:
-          type: string
-          enum:
-          - light
-          - dark
-          - system
-    AchievementRequest:
-      type: object
-      required:
-      - code
-      - title
-      properties:
-        code: *id005
-        title: *id005
-        description:
-          type: string
-          nullable: true
-        icon_name:
-          type: string
-          nullable: true
-        color:
-          type: string
-          pattern: ^#[0-9A-Fa-f]{6}$
-          nullable: true
-    PomodoroIntervalRequest:
-      type: object
-      required:
-      - session_id
-      - index_in_session
-      - type
-      - planned_minutes
-      properties:
-        session_id: *id003
-        index_in_session: *id003
-        type:
-          type: string
-          enum:
-          - work
-          - short_break
-          - long_break
-        planned_minutes: *id003
-        actual_minutes:
-          type: integer
-          nullable: true
-        started_at:
-          type: string
-          format: date-time
-          nullable: true
-        finished_at:
-          type: string
-          format: date-time
-          nullable: true
-    StudyTimeLogRequest:
-      type: object
-      required:
-      - user_id
-      - date
-      properties:
-        user_id: *id003
-        subject_id:
-          type: integer
-          nullable: true
-        session_id:
-          type: integer
-          nullable: true
-        date: *id004
-        minutes_studied: *id003
-        tasks_completed: *id003
-    ActivityZoneRequest:
-      type: object
-      required:
-      - user_id
-      - time_slot
-      - time_start
-      - time_end
-      - date
-      properties:
-        user_id: *id003
-        time_slot: *id005
-        time_start:
-          type: string
-          format: time
-        time_end:
-          type: string
-          format: time
-        score: *id003
-        date: *id004
-    InvitationRequest:
-      type: object
-      required:
-      - code
-      - type
-      - created_by_user_id
-      properties:
-        code: *id005
-        type:
-          type: string
-          enum:
-          - parent
-          - student
-        email:
-          type: string
-          format: email
-          nullable: true
-        created_by_user_id: *id003
-        target_user_id:
-          type: integer
-          nullable: true
-        status:
-          type: string
-          enum:
-          - pending
-          - accepted
-          - expired
-        expires_at:
-          type: string
-          format: date-time
-          nullable: true
-        accepted_at:
-          type: string
-          format: date-time
-          nullable: true
-    ParentChildRequest:
-      type: object
-      required:
-      - parent_id
-      - child_id
-      properties:
-        parent_id: *id003
-        child_id: *id003
-    UserAchievementRequest:
-      type: object
-      required:
-      - user_id
-      - achievement_id
-      properties:
-        user_id: *id003
-        achievement_id: *id003
-        progress:
-          type: integer
-          minimum: 0
-          maximum: 100
-        unlocked_at:
-          type: string
-          format: date-time
-          nullable: true
-    UserAchievementProgressRequest:
-      type: object
-      required:
-      - progress
-      properties:
-        progress:
-          type: integer
-          minimum: 0
-          maximum: 100
-        unlocked_at:
-          type: string
-          format: date-time
-          nullable: true
-    UserInviteCodeRequest:
-      type: object
-      required:
-      - user_id
-      - code
-      properties:
-        user_id: *id003
-        code: *id005
-        expires_at:
-          type: string
-          format: date-time
-          nullable: true
-  responses:
-    BadRequest:
-      description: Ошибка валидации входных данных (VALIDATION_ERROR, MALFORMED_JSON, INVALID_INPUT)
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    Unauthorized:
-      description: 'UNAUTHORIZED: заголовок Authorization отсутствует, токен повреждён, с неверной подписью или просрочен; при входе — неверный email или пароль'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    Forbidden:
-      description: 'FORBIDDEN: роль не допускает операцию или запись принадлежит другому пользователю'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    NotFound:
-      description: Ресурс не найден
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    Conflict:
-      description: 'CONFLICT: нарушение уникальности или связей'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'

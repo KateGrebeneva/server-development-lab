@@ -26,9 +26,7 @@ venv/
 .coverage
 htmlcov/
 
-# Тесты и логи
-tests/
-test/
+# Логи
 *.log
 logs/
 
@@ -37,7 +35,6 @@ logs/
 
 README.md
 ARCHITECTURE.md
-openapi.yaml
 docs/
 report_extracted.txt
 

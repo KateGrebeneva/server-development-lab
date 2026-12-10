@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studly — тестовая панель API</title>
+<style>
+:root{--p:#6d28d9;--p2:#7c3aed;--p3:#8b5cf6;--soft:#ede9fe;--bg:#f5f3ff;--line:#ddd6fe;--ink:#2e1065;--mute:#6b5b95;--ok:#15803d;--bad:#b91c1c;--warn:#b45309;--card:#fff}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(120deg,var(--p) 0%,var(--p3) 100%);color:#fff;padding:14px 24px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+header h1{margin:0;font-size:19px;letter-spacing:.2px}
+header .sp{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.18);border-radius:999px;padding:4px 12px;font-size:12.5px}
+.dot{width:9px;height:9px;border-radius:50%;background:#c4b5fd}
+.dot.up{background:#4ade80}.dot.down{background:#f87171}
+main{max-width:1240px;margin:20px auto;padding:0 16px;display:grid;grid-template-columns:340px 1fr;gap:16px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(109,40,217,.07)}
+.card h2{margin:0 0 10px;font-size:15px;color:var(--p)}
+.col{display:flex;flex-direction:column;gap:16px}
+label{display:block;font-size:12px;color:var(--mute);margin:8px 0 3px}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;color:var(--ink);background:#fff}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--p3);outline-offset:-1px}
+textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;min-height:110px;resize:vertical}
+.row{display:flex;gap:8px}.row>*{flex:1}
+button{background:var(--p2);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
+button:hover{background:var(--p)}
+button.ghost{background:var(--soft);color:var(--p)}button.ghost:hover{background:var(--line)}
+button.danger{background:#fee2e2;color:var(--bad)}button.danger:hover{background:#fecaca}
+button.sm{padding:3px 9px;font-size:12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:-4px 0 12px}
+.tab{background:none;color:var(--mute);border-radius:8px 8px 0 0;padding:8px 14px}
+.tab.on{background:var(--soft);color:var(--p)}
+.panel{display:none}.panel.on{display:block}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
+th{text-align:left;color:var(--mute);font-weight:600;font-size:12px;border-bottom:1px solid var(--line);padding:6px}
+td{padding:6px;border-bottom:1px solid var(--soft)}
+.empty{color:var(--mute);padding:10px 0;font-size:13px}
+.tok{font-size:12px;word-break:break-all;background:var(--soft);border-radius:8px;padding:8px;margin-top:10px;color:var(--mute)}
+.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700}
+.s2{background:#dcfce7;color:var(--ok)}.s4{background:#fef3c7;color:var(--warn)}.s5{background:#fee2e2;color:var(--bad)}.s0{background:#e5e7eb;color:#374151}
+.steps{list-style:none;margin:10px 0 0;padding:0}
+.steps li{display:flex;gap:8px;align-items:baseline;padding:4px 0;border-bottom:1px dashed var(--soft);font-size:13px}
+.steps .m{width:18px;text-align:center;font-weight:700}
+.steps .ok .m{color:var(--ok)}.steps .fail .m{color:var(--bad)}.steps .wait .m{color:var(--mute)}
+.steps small{color:var(--mute);margin-left:auto;white-space:nowrap}
+#log{max-height:340px;overflow:auto;font-size:12.5px}
+#log .e{border-bottom:1px solid var(--soft);padding:5px 0;cursor:pointer}
+#log .e .h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#log .e code{color:var(--mute);font-size:11.5px}
+#log pre{display:none;margin:6px 0 2px;background:var(--bg);padding:8px;border-radius:8px;white-space:pre-wrap;word-break:break-all;font-size:12px}
+#log .e.open pre{display:block}
+.hint{color:var(--mute);font-size:12px;margin:6px 0 0}
+.chk{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:13px}.chk input{width:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>Studly · тестовая панель API</h1>
+  <span class="pill"><span class="dot" id="hdot"></span><span id="htxt">проверка…</span></span>
+  <span class="sp"></span>
+  <span class="pill" id="who">не авторизован</span>
+  <button class="ghost sm" id="logout" style="display:none">Выйти</button>
+</header>
+
+<main>
+<div class="col">
+  <section class="card">
+    <h2>Адрес API</h2>
+    <input id="base" value="/api/v1">
+    <p class="hint">Панель открыта с того же сервера, поэтому CORS не нужен. Для другого хоста укажите полный URL.</p>
+  </section>
+
+  <section class="card">
+    <h2>Аутентификация</h2>
+    <label>Email</label><input id="email" type="email" value="">
+    <label>Пароль</label><input id="password" type="text" value="StrongPass123">
+    <div class="row">
+      <div><label>Имя</label><input id="name" value="Иван Иванов"></div>
+      <div><label>Роль</label><select id="role"><option>student</option><option>parent</option><option>teacher</option></select></div>
+    </div>
+    <div class="btns"><button id="bReg">Регистрация</button><button class="ghost" id="bLogin">Войти</button></div>
+    <div class="tok" id="tok" style="display:none"></div>
+  </section>
+
+  <section class="card">
+    <h2>Сквозной сценарий (Ф4)</h2>
+    <p class="hint" style="margin-top:0">Создаёт тестового пользователя и проходит весь главный сценарий с проверкой кодов ответа.</p>
+    <div class="btns" style="margin-top:6px"><button id="bScenario">Запустить сценарий</button></div>
+    <ul class="steps" id="steps"></ul>
+    <div id="sum" class="hint"></div>
+  </section>
+</div>
+
+<div class="col">
+  <section class="card">
+    <div class="tabs">
+      <button class="tab on" data-t="sess">Учебные сессии</button>
+      <button class="tab" data-t="subj">Предметы и задачи</button>
+      <button class="tab" data-t="cons">Консоль API</button>
+    </div>
+
+    <div class="panel on" id="p-sess">
+      <div class="row">
+        <div><label>Предмет (id, необязательно)</label><input id="sSubj" type="number" min="1"></div>
+        <div><label>Длительность, мин</label><input id="sDur" type="number" min="1" value="60"></div>
+      </div>
+      <div class="row">
+        <div><label>Цель</label><input id="sGoal" value="Подготовка к экзамену"></div>
+        <div><label>Начало</label><input id="sWhen" type="datetime-local"></div>
+      </div>
+      <div class="btns">
+        <button id="bSched">Запланировать</button>
+        <button class="ghost" id="bConf">Проверить конфликт (+30 мин к последней)</button>
+        <button class="ghost" id="bSessList">Обновить список</button>
+      </div>
+      <p class="hint">Пересекающиеся сессии одного пользователя дают 409, смежные (конец = начало) допустимы.</p>
+      <div id="sessTable"></div>
+    </div>
+
+    <div class="panel" id="p-subj">
+      <div class="row">
+        <div><label>Название предмета</label><input id="subName" value="Математика"></div>
+        <div style="flex:0 0 120px"><label>&nbsp;</label><button id="bSubj" style="width:100%">Создать</button></div>
+      </div>
+      <div id="subjTable"></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+      <div class="row">
+        <div><label>Предмет</label><select id="tSubj"></select></div>
+        <div><label>Приоритет</label><select id="tPrio"><option>medium</option><option>high</option><option>low</option></select></div>
+      </div>
+      <div class="row">
+        <div><label>Задача</label><input id="tTitle" value="Решить задачи"></div>
+        <div style="flex:0 0 120px"><label>&nbsp;</label><button id="bTask" style="width:100%">Создать</button></div>
+      </div>
+      <div id="taskTable"></div>
+    </div>
+
+    <div class="panel" id="p-cons">
+      <div class="row">
+        <div style="flex:0 0 110px"><label>Метод</label>
+          <select id="cMethod"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></div>
+        <div><label>Путь (относительно адреса API)</label><input id="cPath" value="/health" list="paths"></div>
+      </div>
+      <datalist id="paths"></datalist>
+      <label>Тело запроса (JSON)</label><textarea id="cBody" placeholder="{}"></textarea>
+      <div class="chk"><input type="checkbox" id="cNoAuth"><label style="margin:0;font-size:13px;color:var(--ink)">Отправить без токена (проверка 401)</label></div>
+      <div class="btns"><button id="bSend">Отправить</button><button class="ghost" id="bPaths">Загрузить маршруты из /openapi.json</button></div>
+      <p class="hint">Подсказки путей подгружаются из /openapi.json. Фигурные скобки замените на id, например /tasks/1.</p>
+      <pre id="cOut" style="display:none;background:var(--bg);padding:10px;border-radius:8px;white-space:pre-wrap;word-break:break-all;font-size:12.5px"></pre>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="align-items:center"><h2 style="margin:0">Журнал запросов</h2>
+      <div style="text-align:right"><button class="ghost sm" id="bClear">Очистить</button></div></div>
+    <p class="hint">Нажмите на запись, чтобы увидеть ответ. X-Request-ID совпадает с requestId в логах контейнера.</p>
+    <div id="log"></div>
+  </section>
+</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const state = { token: sessionStorage.getItem('tok') || '', userId: null };
+$('email').value = 'ui-' + Math.random().toString(36).slice(2, 8) + '@example.com';
+
+// ---------- API ----------
+const base = () => $('base').value.replace(/\/$/, '');
+async function api(method, path, { body, token = state.token, noAuth = false, quiet = false } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token && !noAuth) headers['Authorization'] = 'Bearer ' + token;
+  const t0 = performance.now();
+  let res, data = null, status = 0, rid = '-';
+  try {
+    res = await fetch(base() + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    status = res.status; rid = res.headers.get('X-Request-ID') || '-';
+    const text = await res.text();
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  } catch (e) { data = { networkError: String(e) }; }
+  const ms = Math.round(performance.now() - t0);
+  const out = { status, data, ms, rid };
+  if (!quiet) addLog(method, path, out);
+  return out;
+}
+const cls = s => s >= 200 && s < 300 ? 's2' : s >= 400 && s < 500 ? 's4' : s >= 500 ? 's5' : 's0';
+function addLog(method, path, r) {
+  const e = document.createElement('div'); e.className = 'e';
+  const h = document.createElement('div'); h.className = 'h';
+  const b = document.createElement('span'); b.className = 'badge ' + cls(r.status); b.textContent = r.status || 'ERR';
+  const m = document.createElement('b'); m.textContent = method + ' ' + path;
+  const c = document.createElement('code'); c.textContent = r.ms + ' мс · ' + r.rid;
+  h.append(b, m, c);
+  const pre = document.createElement('pre'); pre.textContent = JSON.stringify(r.data, null, 2);
+  e.append(h, pre); e.onclick = () => e.classList.toggle('open');
+  $('log').prepend(e);
+  while ($('log').children.length > 60) $('log').lastChild.remove();
+}
+const errText = r => r.data && r.data.error ? `${r.data.error.code}: ${r.data.error.message}` : JSON.stringify(r.data);
+
+// ---------- health ----------
+async function health() {
+  const r = await api('GET', '/health', { quiet: true, noAuth: true });
+  const up = r.status === 200;
+  $('hdot').className = 'dot ' + (up ? 'up' : 'down');
+  $('htxt').textContent = up ? 'API и БД: UP' : (r.status === 503 ? 'БД недоступна: 503 DOWN' : 'API недоступен');
+}
+health(); setInterval(health, 5000);
+
+// ---------- auth ----------
+function decode(t) { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; } }
+function setToken(t) {
+  state.token = t || ''; sessionStorage.setItem('tok', state.token);
+  const c = decode(state.token);
+  state.userId = c ? Number(c.sub) : null;
+  $('who').textContent = c ? `user #${c.sub} · ${c.role}` : 'не авторизован';
+  $('logout').style.display = c ? '' : 'none';
+  $('tok').style.display = c ? '' : 'none';
+  if (c) $('tok').textContent = 'JWT: ' + state.token.slice(0, 48) + '… · истекает ' + new Date(c.exp * 1000).toLocaleTimeString();
+}
+setToken(state.token);
+$('logout').onclick = () => { setToken(''); refreshAll(); };
+$('bReg').onclick = async () => {
+  const r = await api('POST', '/auth/register', { body: { email: $('email').value, password: $('password').value, name: $('name').value, role: $('role').value }, noAuth: true });
+  if (r.status !== 201) alert('Регистрация: ' + errText(r));
+};
+$('bLogin').onclick = async () => {
+  const r = await api('POST', '/auth/login', { body: { email: $('email').value, password: $('password').value }, noAuth: true });
+  if (r.status === 200) { setToken(r.data.accessToken); refreshAll(); } else alert('Вход: ' + errText(r));
+};
+
+// ---------- tabs ----------
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t));
+});
+
+// ---------- tables ----------
+function table(el, cols, rows, actions) {
+  el.replaceChildren();
+  if (!rows.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Пока пусто'; el.append(d); return; }
+  const t = document.createElement('table'), hr = t.createTHead().insertRow();
+  [...cols.map(c => c[0]), ''].forEach(x => { const th = document.createElement('th'); th.textContent = x; hr.append(th); });
+  const tb = t.createTBody();
+  rows.forEach(row => {
+    const tr = tb.insertRow();
+    cols.forEach(c => { tr.insertCell().textContent = c[1](row); });
+    const td = tr.insertCell(); actions(row).forEach(a => td.append(a, ' '));
+    });
+  el.append(t);
+}
+function btn(text, kind, fn) { const b = document.createElement('button'); b.className = 'sm ' + kind; b.textContent = text; b.onclick = fn; return b; }
+const fmt = s => s ? new Date(s).toLocaleString() : '—';
+let sessions = [], subjects = [];
+
+async function loadSessions() {
+  if (!state.token) return table($('sessTable'), [], [], () => []);
+  const r = await api('GET', '/study-sessions?limit=100');
+  sessions = r.status === 200 ? r.data : [];
+  sessions.sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at));
+  table($('sessTable'), [['id', x => x.id], ['Цель', x => x.goal], ['Начало', x => fmt(x.scheduled_at)], ['Мин', x => x.duration_minutes], ['Статус', x => x.status]],
+    sessions, x => [btn('Карточка', 'ghost', () => api('GET', '/study-sessions/' + x.id)),
+      btn('Удалить', 'danger', async () => { await api('DELETE', '/study-sessions/' + x.id); loadSessions(); })]);
+}
+async function loadSubjects() {
+  if (!state.token) { subjects = []; } else {
+    const r = await api('GET', '/subjects?limit=100'); subjects = r.status === 200 ? r.data : [];
+  }
+  table($('subjTable'), [['id', x => x.id], ['Название', x => x.name], ['Изучено, мин', x => x.time_studied_minutes]], subjects,
+    x => [btn('Удалить', 'danger', async () => { await api('DELETE', '/subjects/' + x.id); refreshAll(); })]);
+  $('tSubj').replaceChildren(...subjects.map(s => new Option(`#${s.id} ${s.name}`, s.id)));
+}
+async function loadTasks() {
+  if (!state.token) return table($('taskTable'), [], [], () => []);
+  const r = await api('GET', '/tasks?limit=100'); const tasks = r.status === 200 ? r.data : [];
+  table($('taskTable'), [['id', x => x.id], ['Задача', x => x.title], ['Приоритет', x => x.priority], ['Выполнена', x => x.is_completed ? 'да' : 'нет']], tasks,
+    x => [btn('Выполнить', 'ghost', async () => { const p = await api('PATCH', '/tasks/' + x.id, { body: { is_completed: true } }); if (p.status !== 200) alert(errText(p)); loadTasks(); }),
+      btn('Удалить', 'danger', async () => { await api('DELETE', '/tasks/' + x.id); loadTasks(); })]);
+}
+const refreshAll = () => { loadSessions(); loadSubjects(); loadTasks(); };
+refreshAll();
+
+// ---------- forms ----------
+function defaultWhen() { const d = new Date(Date.now() + 3 * 864e5); d.setMinutes(0, 0, 0); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+$('sWhen').value = defaultWhen();
+async function schedule(startIso) {
+  if (!state.userId) return alert('Сначала войдите');
+  const body = { user_id: state.userId, goal: $('sGoal').value, duration_minutes: Number($('sDur').value), scheduled_at: startIso };
+  if ($('sSubj').value) body.subject_id = Number($('sSubj').value);
+  const r = await api('POST', '/study-sessions', { body });
+  if (r.status !== 201) alert(`${r.status} — ${errText(r)}`);
+  loadSessions();
+}
+$('bSched').onclick = () => schedule(new Date($('sWhen').value).toISOString());
+$('bSessList').onclick = loadSessions;
+$('bConf').onclick = () => {
+  if (!sessions.length) return alert('Сначала запланируйте сессию');
+  const last = sessions[sessions.length - 1];
+  schedule(new Date(new Date(last.scheduled_at).getTime() + 30 * 60000).toISOString());
+};
+$('bSubj').onclick = async () => {
+  if (!state.userId) return alert('Сначала войдите');
+  const r = await api('POST', '/subjects', { body: { user_id: state.userId, name: $('subName').value } });
+  if (r.status !== 201) alert(errText(r)); loadSubjects();
+};
+$('bTask').onclick = async () => {
+  if (!$('tSubj').value) return alert('Сначала создайте предмет');
+  const r = await api('POST', '/tasks', { body: { subject_id: Number($('tSubj').value), title: $('tTitle').value, priority: $('tPrio').value } });
+  if (r.status !== 201) alert(errText(r)); loadTasks();
+};
+
+// ---------- console ----------
+const templates = {
+  '/auth/register': { email: 'new@example.com', password: 'StrongPass123', name: 'Имя' },
+  '/auth/login': { email: 'new@example.com', password: 'StrongPass123' },
+  '/subjects': { user_id: 1, name: 'Физика' },
+  '/tasks': { subject_id: 1, title: 'Задача', priority: 'medium' },
+  '/study-sessions': { user_id: 1, goal: 'Учёба', duration_minutes: 45, scheduled_at: new Date(Date.now() + 5 * 864e5).toISOString() }
+};
+$('cPath').oninput = () => { const t = templates[$('cPath').value]; if (t && !$('cBody').value) $('cBody').value = JSON.stringify(t, null, 2); };
+$('bPaths').onclick = async () => {
+  try {
+    const spec = await (await fetch('/openapi.json')).json(); const pre = base().replace(/^https?:\/\/[^/]+/, '');
+    $('paths').replaceChildren(...Object.keys(spec.paths).map(p => { const o = document.createElement('option'); o.value = p.startsWith(pre) ? p.slice(pre.length) : p; return o; }));
+    alert('Загружено маршрутов: ' + Object.keys(spec.paths).length);
+  } catch (e) { alert('Не удалось загрузить /openapi.json: ' + e); }
+};
+$('bSend').onclick = async () => {
+  const method = $('cMethod').value; let body;
+  const raw = $('cBody').value.trim();
+  if (raw && method !== 'GET' && method !== 'DELETE') { try { body = JSON.parse(raw); } catch (e) { return alert('Некорректный JSON: ' + e.message); } }
+  const r = await api(method, $('cPath').value, { body, noAuth: $('cNoAuth').checked });
+  $('cOut').style.display = 'block';
+  $('cOut').textContent = `HTTP ${r.status} · ${r.ms} мс · X-Request-ID: ${r.rid}\n\n` + JSON.stringify(r.data, null, 2);
+};
+$('bClear').onclick = () => $('log').replaceChildren();
+
+// ---------- сквозной сценарий ----------
+$('bScenario').onclick = async () => {
+  const list = $('steps'); list.replaceChildren(); $('sum').textContent = '';
+  const results = [];
+  const step = name => { const li = document.createElement('li'); li.className = 'wait';
+    li.innerHTML = '<span class="m">·</span><span></span><small></small>'; li.children[1].textContent = name; list.append(li); return li; };
+  const done = (li, ok, info) => { li.className = ok ? 'ok' : 'fail'; li.children[0].textContent = ok ? '✓' : '✗'; li.children[2].textContent = info; results.push(ok); };
+  async function check(name, expect, call, test) {
+    const li = step(name); const r = await call();
+    let ok = r.status === expect; if (ok && test) ok = !!test(r);
+    done(li, ok, `ждали ${expect}, получили ${r.status || 'ERR'}`); return r;
+  }
+  const pass = 'StrongPass123', email = 'ui-e2e-' + Math.random().toString(36).slice(2, 9) + '@example.com';
+  const start = new Date(Date.now() + 7 * 864e5); start.setMinutes(0, 0, 0);
+  const iso = m => new Date(start.getTime() + m * 60000).toISOString();
+  const sess = m => ({ goal: 'Сценарий', duration_minutes: 60, scheduled_at: iso(m) });
+
+  const reg = await check('Регистрация', 201, () => api('POST', '/auth/register', { body: { email, password: pass, name: 'UI Tester' }, noAuth: true }), r => !r.data.password_hash);
+  const uid = reg.data && reg.data.id;
+  const login = await check('Вход, получение JWT', 200, () => api('POST', '/auth/login', { body: { email, password: pass }, noAuth: true }), r => r.data.accessToken);
+  const tk = login.data && login.data.accessToken; if (!tk || !uid) { $('sum').textContent = 'Сценарий остановлен: нет токена.'; return; }
+  const A = (m, p, body) => () => api(m, p, { body, token: tk });
+  await check('Запрос без токена закрыт', 401, () => api('GET', '/study-sessions', { noAuth: true }));
+  await check('Некорректный пароль при регистрации (валидация)', 400, () => api('POST', '/auth/register', { body: { email: 'x' + email, password: 'short', name: 'A' }, noAuth: true }));
+  const subj = await check('Создание предмета', 201, A('POST', '/subjects', { user_id: uid, name: 'Математика' }));
+  const s1 = await check('Планирование сессии 10:00–11:00', 201, A('POST', '/study-sessions', { user_id: uid, subject_id: subj.data.id, ...sess(0) }));
+  await check('Список содержит сессию', 200, A('GET', '/study-sessions'), r => r.data.some(x => x.id === s1.data.id));
+  await check('Карточка сессии', 200, A('GET', '/study-sessions/' + s1.data.id));
+  await check('Пересечение 10:30–11:30 → конфликт', 409, A('POST', '/study-sessions', { user_id: uid, ...sess(30) }), r => r.data.error.code === 'CONFLICT');
+  await check('Смежная сессия 11:00–12:00 допустима', 201, A('POST', '/study-sessions', { user_id: uid, ...sess(60) }));
+  const task = await check('Создание задачи', 201, A('POST', '/tasks', { subject_id: subj.data.id, title: 'Решить задачи', priority: 'high' }));
+  await check('Завершение задачи', 200, A('PATCH', '/tasks/' + task.data.id, { is_completed: true }));
+  await check('Повторное завершение → конфликт', 409, A('PATCH', '/tasks/' + task.data.id, { is_completed: true }));
+  await check('Обычному пользователю недоступен список users', 403, A('GET', '/users'));
+  await check('Удаление сессии', 204, A('DELETE', '/study-sessions/' + s1.data.id));
+  await check('Удалённая сессия → 404', 404, A('GET', '/study-sessions/' + s1.data.id));
+  await check('Health: БД доступна', 200, () => api('GET', '/health', { noAuth: true }), r => r.data.status === 'UP' && r.data.db === 'UP');
+
+  const okN = results.filter(Boolean).length;
+  $('sum').textContent = `Пройдено ${okN} из ${results.length}` + (okN === results.length ? ' — всё в порядке ✓' : ' — есть ошибки ✗');
+  setToken(tk); $('email').value = email; refreshAll();
+};
+</script>
+</body>
+</html>

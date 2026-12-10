@@ -32,10 +32,10 @@ async def test_overlapping_session_is_rejected(pool, user):
 
     # 10:30–11:30 пересекается с 10:00–11:00
     with pytest.raises(ErrConflict):
-        await service.schedule(make_session(user.id, START + timedelta(minutes=30), actor=ADMIN))
+        await service.schedule(make_session(user.id, START + timedelta(minutes=30)), actor=ADMIN)
 
     # 11:00–12:00 начинается ровно в момент окончания — пересечения нет
-    await service.schedule(make_session(user.id, START + timedelta(minutes=60), actor=ADMIN))
+    await service.schedule(make_session(user.id, START + timedelta(minutes=60)), actor=ADMIN)
 
     sessions = await PostgresStudySessionRepository(pool).list(limit=100)
     assert sum(1 for s in sessions if s.user_id == user.id) == 2
